@@ -1,10 +1,10 @@
-name: SlopCop
+name: SlopCop AI Slop Check
 description: Fail the check when a change ships unreviewed AI slop
 author: siddarthkay
 
 branding:
-  icon: alert-octagon
-  color: red
+  icon: shield
+  color: blue
 
 inputs:
   mode:

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SlopCop">
+  <rect width="512" height="512" rx="112" fill="#101a33"/>
+  <g id="cop">
+    <rect x="112" y="212" width="288" height="216" rx="52" fill="#e9eefb"/>
+    <rect x="136" y="262" width="240" height="142" rx="32" fill="#16213f"/>
+    <path d="M172 296 L232 314" stroke="#ff5a5f" stroke-width="18" stroke-linecap="round"/>
+    <path d="M340 296 L280 314" stroke="#ff5a5f" stroke-width="18" stroke-linecap="round"/>
+    <circle cx="208" cy="334" r="15" fill="#ff5a5f"/>
+    <circle cx="304" cy="334" r="15" fill="#ff5a5f"/>
+    <path d="M220 374 H292" stroke="#e9eefb" stroke-width="14" stroke-linecap="round"/>
+    <path d="M84 170 C84 96 168 64 256 64 C344 64 428 96 428 170 C428 194 408 206 388 208 H124 C104 206 84 194 84 170 Z" fill="#2f5bea"/>
+    <rect x="116" y="188" width="280" height="38" fill="#1b378f"/>
+    <path d="M100 226 H412 C424 226 428 240 418 248 C372 282 140 282 94 248 C84 240 88 226 100 226 Z" fill="#0a1124"/>
+    <path d="M256 92 L276 110 L303 108 L305 135 L322 156 L305 177 L303 204 L276 202 L256 220 L236 202 L209 204 L207 177 L190 156 L207 135 L209 108 L236 110 Z" fill="#ffc23d"/>
+    <path d="M236 136 L276 176 M276 136 L236 176" stroke="#101a33" stroke-width="13" stroke-linecap="round"/>
+  </g>
+</svg>

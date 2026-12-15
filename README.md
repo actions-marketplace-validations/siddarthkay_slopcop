@@ -1,5 +1,7 @@
 # SlopCop
 
+![SlopCop, a stern robot in a police cap, next to a citation listing the slop it found](https://raw.githubusercontent.com/siddarthkay/slopcop/master/assets/banner.png)
+
 Fails the check when a change ships unreviewed AI slop.
 
 No model calls. Every verdict is a regex, a line count, or a real parser's
@@ -340,6 +342,15 @@ internal/report/      pretty, json, sarif, github, markdown, checkstyle
 ```
 
 SlopCop runs on itself in CI, with the adapters on, and is clean.
+
+## Support the project
+
+If this is useful to you, a GitHub star is the signal I watch to decide what's
+worth continuing. Sponsorships let me spend time on SlopCop instead of billable
+client work.
+
+- [Star on GitHub](https://github.com/siddarthkay/slopcop)
+- [Sponsor on GitHub](https://github.com/sponsors/siddarthkay)
 
 ## Licence
 
