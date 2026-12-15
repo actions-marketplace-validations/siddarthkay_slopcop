@@ -98,6 +98,17 @@ jobs:
           test "${{ steps.scan.outputs.errors }}" = 0
           jq -e '.version == "2.1.0"' slopcop.sarif
 
+  # The jobs above run this commit's code. This one runs the last release, the
+  # way every other repository does, so a broken download shows up here first.
+  published:
+    name: The published action reviews this change
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: siddarthkay/slopcop@v1
+
   toolchain:
     name: Container image
     runs-on: ubuntu-latest
