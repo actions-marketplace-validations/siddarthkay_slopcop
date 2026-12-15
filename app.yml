@@ -1,0 +1,20 @@
+# GitHub App manifest. Create the app from it at:
+# https://github.com/settings/apps/new?state=slopcop
+name: SlopCop
+description: Fails the check when a change ships unreviewed AI slop.
+url: https://github.com/siddarthkay/slopcop
+public: false
+
+default_permissions:
+  checks: write
+  contents: read
+  issues: write
+  pull_requests: write
+  metadata: read
+
+default_events:
+  - pull_request
+  - check_run
+  - issue_comment
+  - installation
+  - installation_repositories

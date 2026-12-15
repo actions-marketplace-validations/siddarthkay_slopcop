@@ -1,0 +1,96 @@
+# The configuration SlopCop judges Go with, in golangci-lint v2's schema.
+#
+# It is deliberately not the repository's own .golangci.yml: SlopCop asks the
+# same questions of every repo in the organisation, and a repo that has switched
+# a linter off for its own reasons has not thereby decided that slop is fine.
+#
+# Only linters that answer a slop question are enabled. Style, imports and
+# security belong to the repository's own CI.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+  allow-parallel-runners: true
+
+linters:
+  default: none
+  enable:
+    - gocognit    # how hard is this function to hold in your head
+    - gocyclo     # how many paths through it
+    - funlen      # how long
+    - nestif      # how deep the branching goes
+    - dupl        # the same block, written twice
+    - godox       # TODO, FIXME, HACK left behind
+    - gocritic    # commented-out code, single-case switches, if-else chains
+    - revive      # early return, redundant boolean, argument counts
+    - unparam     # a parameter nobody passes anything but one value to
+    - errcheck    # an error nobody looked at
+    - nilerr      # returning nil after checking err != nil
+    - wastedassign
+    - ineffassign
+
+  settings:
+    gocognit:
+      min-complexity: 25
+    gocyclo:
+      min-complexity: 20
+    funlen:
+      lines: 80
+      statements: 50
+    nestif:
+      min-complexity: 5
+    dupl:
+      threshold: 180
+    godox:
+      keywords: [TODO, FIXME, HACK, XXX, BUG, OPTIMIZE]
+    gocritic:
+      disabled-checks:
+        - commentFormatting
+        - hugeParam
+        - rangeValCopy
+      enabled-checks:
+        - commentedOutCode
+        - commentedOutImport
+        - emptyStringTest
+        - ifElseChain
+        - singleCaseSwitch
+        - typeSwitchVar
+        - unnecessaryBlock
+        - unnecessaryDefer
+        - nestingReduce
+        - paramTypeCombine
+        - deferUnlambda
+    revive:
+      rules:
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: redundant-import-alias
+        - name: bool-literal-in-expr
+        - name: confusing-naming
+        - name: flag-parameter
+        - name: function-result-limit
+          arguments: [4]
+        - name: argument-limit
+          arguments: [6]
+        - name: unnecessary-stmt
+        - name: empty-block
+        - name: unreachable-code
+
+  exclusions:
+    generated: lax
+    # The standard presets. Without them errcheck reports every unchecked
+    # fmt.Fprintf to a buffer, which is noise and is how a check gets ignored.
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    paths:
+      - vendor
+      - third_party
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,181 @@
+name: SlopCop
+description: Fail the check when a change ships unreviewed AI slop
+author: siddarthkay
+
+branding:
+  icon: alert-octagon
+  color: red
+
+inputs:
+  mode:
+    description: 'scan (whole repository) or diff (only what this change added)'
+    default: diff
+  base:
+    description: 'Base ref for diff mode. Defaults to the pull request base, or the previous commit on a push.'
+    default: ''
+  path:
+    description: 'Where the repository is checked out, when that is not the workspace root'
+    default: '.'
+  format:
+    description: 'pretty, json, sarif, github, markdown, checkstyle or quiet'
+    default: github
+  output:
+    description: 'Write the report to this file as well as the log, in the chosen format'
+    default: ''
+  fail-on:
+    description: 'error, warn, info or never. Overrides the repository config.'
+    default: ''
+  adapters:
+    description: 'Run the external linters. Set to false for native rules only.'
+    default: 'true'
+  baseline:
+    description: 'Honour .slopcop-baseline.json. Set to false to judge everything.'
+    default: 'true'
+  summary:
+    description: 'Write the report to the job summary'
+    default: 'true'
+  version:
+    description: 'Release tag to install, such as v1.0.0. "latest" takes the newest; "source" builds the ref named in uses: and needs Go.'
+    default: latest
+  args:
+    description: 'Extra arguments passed through verbatim'
+    default: ''
+
+outputs:
+  findings:
+    description: 'How many findings were reported'
+    value: ${{ steps.run.outputs.findings }}
+  errors:
+    description: 'How many of them were errors'
+    value: ${{ steps.run.outputs.errors }}
+  failed:
+    description: 'true when the findings crossed the failure threshold'
+    value: ${{ steps.run.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install SlopCop
+      shell: bash
+      env:
+        SLOPCOP_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+
+        bin="$RUNNER_TEMP/slopcop-bin"
+        mkdir -p "$bin"
+        exe=slopcop
+        [ "$RUNNER_OS" = "Windows" ] && exe=slopcop.exe
+
+        if [ "$SLOPCOP_VERSION" = "source" ]; then
+          go build -C "$GITHUB_ACTION_PATH" -o "$bin/$exe" ./cmd/slopcop
+        else
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64)   platform=linux_amd64 ;;
+            Linux-ARM64) platform=linux_arm64 ;;
+            macOS-X64)   platform=darwin_amd64 ;;
+            macOS-ARM64) platform=darwin_arm64 ;;
+            Windows-X64) platform=windows_amd64 ;;
+            *)
+              echo "::error::SlopCop has no release build for $RUNNER_OS $RUNNER_ARCH. Set version: source to build it."
+              exit 1
+              ;;
+          esac
+
+          releases=https://github.com/siddarthkay/slopcop/releases
+          if [ "$SLOPCOP_VERSION" = "latest" ]; then
+            url="$releases/latest/download/slopcop_$platform.tar.gz"
+          else
+            url="$releases/download/$SLOPCOP_VERSION/slopcop_$platform.tar.gz"
+          fi
+          if ! curl -fsSL --retry 3 "$url" | tar xzf - -C "$bin" "$exe"; then
+            echo "::error::Could not install SlopCop from $url"
+            exit 1
+          fi
+        fi
+        echo "$bin" >> "$GITHUB_PATH"
+
+    - name: Run SlopCop
+      id: run
+      shell: bash
+      env:
+        SLOPCOP_MODE: ${{ inputs.mode }}
+        SLOPCOP_BASE: ${{ inputs.base }}
+        SLOPCOP_PATH: ${{ inputs.path }}
+        SLOPCOP_FORMAT: ${{ inputs.format }}
+        SLOPCOP_OUTPUT: ${{ inputs.output }}
+        SLOPCOP_FAIL_ON: ${{ inputs.fail-on }}
+        SLOPCOP_ADAPTERS: ${{ inputs.adapters }}
+        SLOPCOP_BASELINE: ${{ inputs.baseline }}
+        SLOPCOP_SUMMARY: ${{ inputs.summary }}
+        SLOPCOP_EXTRA: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+
+        repo() { git -C "$SLOPCOP_PATH" "$@"; }
+
+        base="$SLOPCOP_BASE"
+        if [ "$SLOPCOP_MODE" = "diff" ] && [ -z "$base" ]; then
+          # A pull request is answerable for what it added since it left the
+          # base branch. A push is answerable for its own commit.
+          if [ -n "${GITHUB_BASE_REF:-}" ]; then
+            base="origin/$GITHUB_BASE_REF"
+            if ! repo merge-base "$base" HEAD >/dev/null 2>&1; then
+              deepen=()
+              [ "$(repo rev-parse --is-shallow-repository)" = "true" ] && deepen=(--unshallow)
+              repo fetch --quiet --no-tags ${deepen[@]+"${deepen[@]}"} origin \
+                "+refs/heads/$GITHUB_BASE_REF:refs/remotes/$base" \
+                || echo "::warning::Could not fetch $GITHUB_BASE_REF. Set fetch-depth: 0 on actions/checkout."
+            fi
+          else
+            base="HEAD~1"
+            if [ "$(repo cat-file commit HEAD | grep -c '^parent ')" = 0 ]; then
+              # The first commit has no parent. Against the empty tree, all of
+              # it is new.
+              base=$(repo hash-object -t tree --stdin </dev/null)
+            elif ! repo rev-parse --quiet --verify "$base" >/dev/null; then
+              repo fetch --quiet --no-tags --deepen=1 origin "$(repo rev-parse HEAD)" \
+                || echo "::warning::Could not fetch the previous commit. Set fetch-depth: 2 on actions/checkout."
+            fi
+          fi
+        fi
+
+        case "$SLOPCOP_MODE" in
+          diff) cmd=(slopcop diff "$base") ;;
+          scan) cmd=(slopcop scan) ;;
+          *)
+            echo "::error::mode must be diff or scan, not '$SLOPCOP_MODE'"
+            exit 2
+            ;;
+        esac
+        cmd+=(--root "$SLOPCOP_PATH")
+        [ -n "$SLOPCOP_FAIL_ON" ] && cmd+=(--fail-on "$SLOPCOP_FAIL_ON")
+        [ "$SLOPCOP_ADAPTERS" = "false" ] && cmd+=(--no-adapters)
+        [ "$SLOPCOP_BASELINE" = "false" ] && cmd+=(--no-baseline)
+        cmd+=($SLOPCOP_EXTRA)
+
+        # The report goes to the log in the requested format, and to a JSON file
+        # read below for the counts.
+        report="$RUNNER_TEMP/slopcop-report"
+        json="$RUNNER_TEMP/slopcop.json"
+
+        status=0
+        "${cmd[@]}" --format "$SLOPCOP_FORMAT" | tee "$report" || status=$?
+        [ "$status" -gt 1 ] && exit "$status"
+
+        "${cmd[@]}" --format json --output "$json" 2>/dev/null || true
+        # jq ends lines with CRLF on Windows.
+        jq -r '"findings=\(.findings | length)", "errors=\(.counts.error)", "failed=\(.failed)"' "$json" \
+          | tr -d '\r' >> "$GITHUB_OUTPUT"
+
+        if [ "$SLOPCOP_SUMMARY" = "true" ]; then
+          "${cmd[@]}" --format markdown 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+
+        # Copied last: a report written into the tree earlier would itself be
+        # scanned by the runs above.
+        if [ -n "$SLOPCOP_OUTPUT" ]; then
+          cp "$report" "$SLOPCOP_OUTPUT"
+        fi
+
+        exit "$status"

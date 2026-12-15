@@ -1,0 +1,6 @@
+/slopcop
+/dist/
+/result
+/result-*
+.slopcop-cache/
+*.sarif

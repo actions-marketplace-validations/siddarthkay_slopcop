@@ -1,0 +1,47 @@
+# SlopCop's policy for SlopCop.
+#
+# Every exemption here is written down with its reason, which is the standard
+# this project asks of everyone else. A rule that is wrong for a repository
+# should be switched off in the open, not ignored in the red check every day.
+
+overrides:
+  # The rule definitions hold the slop patterns as literal strings, so every
+  # rule matches its own definition and the fixtures are worse. There is no way
+  # to write a slop detector whose source does not contain slop.
+  - paths:
+      - "internal/rules/**"
+      - "internal/adapters/**"
+      - "**/*_test.go"
+    disable:
+      - "artifact/*"
+      - "prose/*"
+      - "comment/*"
+      - "density/*"
+      - "code/*"
+      - "structure/*"
+      - "shape/*"
+
+  # The CLI's whole job is printing a report to stdout. fmt.Print is the output,
+  # not a debug statement somebody forgot.
+  - paths:
+      - "cmd/slopcop/**"
+    disable:
+      - "code/debug-logging"
+
+  # The shipped linter configurations name the checks they enable, several of
+  # which are named after the thing they detect.
+  - paths:
+      - "internal/adapters/embed/**"
+      - "action.yml"
+      - ".github/**"
+    disable:
+      - "artifact/*"
+      - "comment/*"
+      - "prose/*"
+
+# SlopCop has to be able to lint itself with the toolchain absent, so the
+# adapters stay on and simply report themselves as skipped.
+adapters:
+  enabled: true
+
+failOn: error

@@ -1,0 +1,120 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt'd:"; echo "$unformatted"; exit 1
+          fi
+
+  self:
+    name: SlopCop lints SlopCop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.23'
+          cache: true
+      # golangci-lint-action cannot install without also running the linter.
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.1.5/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" v2.1.5
+
+      - run: go build -o slopcop ./cmd/slopcop
+
+      # Every rule has to agree with its own examples, and the prefilter has to
+      # be incapable of hiding a match from the regex behind it.
+      - name: Self-check
+        run: ./slopcop doctor
+
+      # The tool holds itself to the standard it enforces. The adapters are on,
+      # so this also proves the golangci-lint adapter still parses what
+      # golangci-lint actually prints.
+      - name: Scan
+        run: ./slopcop . --format github
+
+  action:
+    name: The action runs as a consumer would use it
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Diff
+        uses: ./
+        with:
+          version: source
+          adapters: 'false'
+
+      - name: Scan
+        id: scan
+        uses: ./
+        with:
+          version: source
+          mode: scan
+          format: sarif
+          output: slopcop.sarif
+          adapters: 'false'
+
+      - name: Outputs are set and the report is SARIF
+        shell: bash
+        run: |
+          test "${{ steps.scan.outputs.failed }}" = false
+          test "${{ steps.scan.outputs.errors }}" = 0
+          jq -e '.version == "2.1.0"' slopcop.sarif
+
+  toolchain:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build slim
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: slim
+          push: false
+      # The full image's own build asserts that every pinned linter is present
+      # and that the self-check passes inside it.
+      - name: Build full
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: full
+          push: false

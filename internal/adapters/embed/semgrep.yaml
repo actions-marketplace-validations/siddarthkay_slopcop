@@ -1,0 +1,103 @@
+# Semgrep is SlopCop's universal fallback. It matches on a syntax tree in
+# languages nobody ships a linter SlopCop would want to shell out to: C, C++,
+# Java, Kotlin, Swift, Ruby, PHP, Scala, C#.
+#
+# Every rule here is one SlopCop already asks in Go, Python and JavaScript
+# through a dedicated adapter. The ids match, so a finding reads the same
+# whichever language it came from and one entry in `disable` covers all of them.
+rules:
+  - id: slopcop-empty-catch
+    languages: [java, kotlin, csharp, scala, swift, ruby, php, cpp, c]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($T $E) { }
+          - pattern: |
+              begin
+              ...
+              rescue
+              end
+
+  - id: slopcop-log-and-swallow
+    languages: [java, kotlin, csharp, scala]
+    severity: ERROR
+    message: Caught, logged, swallowed. Rethrow or handle it.
+    patterns:
+      - pattern: |
+          try { ... } catch ($T $E) { $LOG.$M(...); }
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?i)(log|info|warn|warning|error|debug|print|println)$
+      - pattern-not: |
+          try { ... } catch ($T $E) { $LOG.$M(...); throw ...; }
+
+  - id: slopcop-debug-logging
+    languages: [java, kotlin, csharp, scala, cpp, c, php, ruby, swift]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    pattern-either:
+      - pattern: System.out.println(...)
+      - pattern: System.err.println(...)
+      - pattern: printf(...)
+      - pattern: Console.WriteLine(...)
+      - pattern: print(...)
+      - pattern: puts ...
+      - pattern: var_dump(...)
+      - pattern: print_r(...)
+
+  - id: slopcop-redundant-boolean
+    languages: [java, kotlin, csharp, scala, php, cpp, c]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    pattern-either:
+      - pattern: $X == true
+      - pattern: $X == false
+      - pattern: $X != true
+      - pattern: $X != false
+
+  - id: slopcop-if-else-returns-boolean
+    languages: [java, kotlin, csharp, scala, php]
+    severity: WARNING
+    message: Branching to return a boolean. Return the condition.
+    pattern-either:
+      - pattern: |
+          if ($C) { return true; } else { return false; }
+      - pattern: |
+          if ($C) { return false; } else { return true; }
+
+  - id: slopcop-pointless-rethrow
+    languages: [java, kotlin, csharp, scala]
+    severity: WARNING
+    message: try/catch that only rethrows. Delete the try/catch.
+    pattern: |
+      try { ... } catch ($T $E) { throw $E; }
+
+  - id: slopcop-broad-except
+    languages: [java, kotlin, csharp, scala, php, ruby]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    pattern-either:
+      - pattern: |
+          try { ... } catch (Exception $E) { ... }
+      - pattern: |
+          try { ... } catch (Throwable $E) { ... }
+
+  - id: slopcop-singleton
+    languages: [java, kotlin, csharp, scala, php, swift]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    pattern-either:
+      - pattern: public static $T getInstance(...) { ... }
+      - pattern: static $T sharedInstance(...) { ... }
+
+  - id: slopcop-sleep-to-fix-race
+    languages: [java, kotlin, csharp, scala, php, ruby, swift, cpp, c]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    pattern-either:
+      - pattern: Thread.sleep(...)
+      - pattern: Thread.Sleep(...)
+      - pattern: usleep(...)
+      - pattern: sleep(...)
