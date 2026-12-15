@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"sort"
@@ -75,6 +76,12 @@ type ReportOptions struct {
 	Force bool
 	// Offense, when set, is recorded in the ledger.
 	Offense *Offense
+	// Standalone means no App is listening, so the issue must not offer its
+	// comment commands.
+	Standalone bool
+	// Preview, when set, receives the issue body and nothing is written to
+	// GitHub.
+	Preview io.Writer
 	// Now is injectable so retention can be tested without waiting ninety days.
 	Now time.Time
 }
@@ -122,9 +129,13 @@ func ReportRepo(ctx context.Context, c *Client, repo Repo, o ReportOptions) (*Re
 		Offenses:  mergeOffenses(carried, o.Offense, o.Now),
 	}
 
-	body, err := renderIssue(state, res)
+	body, err := renderIssue(state, res, o.Standalone)
 	if err != nil {
 		return nil, err
+	}
+	if o.Preview != nil {
+		_, err := io.WriteString(o.Preview, body)
+		return res, err
 	}
 
 	if err := upsertIssue(ctx, c, issueUpdate{
@@ -164,7 +175,7 @@ func mergeOffenses(existing []Offense, add *Offense, now time.Time) []Offense {
 	return kept
 }
 
-func renderIssue(state State, res *Result) (string, error) {
+func renderIssue(state State, res *Result, standalone bool) (string, error) {
 	encoded, err := json.Marshal(state)
 	if err != nil {
 		return "", err
@@ -173,10 +184,11 @@ func renderIssue(state State, res *Result) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "<!-- slopcop:state %s -->\n", encoded)
 	b.WriteString(report.Inventory(report.Input{
-		Findings:  res.Findings,
-		Baselined: res.Baselined,
-		Commit:    state.SHA,
-		Notes:     res.Notes,
+		Findings:   res.Findings,
+		Baselined:  res.Baselined,
+		Commit:     state.SHA,
+		Notes:      res.Notes,
+		Standalone: standalone,
 	}, offenderTable(state.Offenses)))
 	return b.String(), nil
 }

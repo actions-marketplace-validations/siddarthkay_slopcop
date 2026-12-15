@@ -107,6 +107,8 @@ slopcop ../some-checkout     # scan another one
 slopcop diff main            # only what this branch added
 git diff | slopcop diff      # a diff on stdin, for a pre-push hook
 slopcop review 4821          # a pull request, through the API
+slopcop inventory            # preview one issue listing what is already there
+slopcop inventory --post     # open that issue, or update it in place
 slopcop rules                # every rule with its severity
 slopcop explain prose/emoji  # one rule, with worked examples
 slopcop doctor               # what is installed and what that means
@@ -144,7 +146,7 @@ annotations on the diff. On a push it judges the last commit.
 
 | Input | Default | |
 |---|---|---|
-| `mode` | `diff` | `diff` for what the change added, `scan` for the whole repository |
+| `mode` | `diff` | `diff` for what the change added, `scan` for the whole repository, `inventory` for [one standing issue](#keep-an-issue-for-what-is-already-there) |
 | `base` | the pull request base | Ref to diff against |
 | `path` | `.` | Where the repository is checked out, when that is not the workspace root |
 | `format` | `github` | Any `--format` value |
@@ -154,9 +156,10 @@ annotations on the diff. On a push it judges the last commit.
 | `baseline` | `true` | `false` to judge what `.slopcop-baseline.json` already accepted |
 | `summary` | `true` | Write the report to the job summary |
 | `version` | `latest` | Release tag to install, or `source` to build the ref in `uses:` |
+| `token` | the job's token | Used by `inventory` only |
 | `args` | | Extra flags, passed through |
 
-The outputs are `findings`, `errors` and `failed`.
+The outputs are `findings`, `errors` and `failed`. `inventory` sets none of them.
 
 The action installs SlopCop and no linters. An adapter runs when its linter is
 already on the runner and is skipped when it is not.
@@ -180,6 +183,35 @@ For GitHub code scanning instead of annotations, upload SARIF. The job needs
 - uses: github/codeql-action/upload-sarif@v4
   with: { sarif_file: slopcop.sarif }
 ```
+
+### Keep an issue for what is already there
+
+`inventory` scans the default branch and keeps a single issue listing the slop
+in it. Each run rewrites that issue in place, closes it when the repository
+comes clean, and reopens it if slop returns.
+
+```yaml
+name: slopcop inventory
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: siddarthkay/slopcop@v1
+        with: { mode: inventory }
+```
+
+It reads the repository through the API, so there is nothing to check out, and
+it uses the native rules only. `slopcop inventory` prints the same issue from a
+terminal without posting it.
 
 ## Install it as a GitHub App
 

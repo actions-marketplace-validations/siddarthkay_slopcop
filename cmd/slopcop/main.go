@@ -23,6 +23,7 @@ const usage = `slopcop — fail the build when a change ships unreviewed AI slop
   slopcop [path]              scan a checked-out repository (default .)
   slopcop diff [base-ref]     scan only what a branch added, or a diff on stdin
   slopcop review <n>          scan a pull request through the GitHub API
+  slopcop inventory           preview one issue listing the slop already there
   slopcop baseline            record today's findings so only new slop fails
   slopcop debt                what the baseline is holding
   slopcop rules [id]          every rule, or one in detail
@@ -67,16 +68,17 @@ func main() {
 // commands maps a subcommand to its handler. A table rather than a switch, so
 // adding one is a line and the dispatch stays flat.
 var commands = map[string]func(context.Context, []string) (int, error){
-	"diff":     cmdDiff,
-	"review":   cmdReview,
-	"scan":     cmdScan,
-	"baseline": cmdBaseline,
-	"debt":     cmdDebt,
-	"doctor":   cmdDoctor,
-	"serve":    cmdServe,
-	"rules":    func(_ context.Context, a []string) (int, error) { return cmdRules(a) },
-	"explain":  func(_ context.Context, a []string) (int, error) { return cmdExplain(a) },
-	"init":     func(_ context.Context, a []string) (int, error) { return cmdInit(a) },
+	"diff":      cmdDiff,
+	"review":    cmdReview,
+	"scan":      cmdScan,
+	"inventory": cmdInventory,
+	"baseline":  cmdBaseline,
+	"debt":      cmdDebt,
+	"doctor":    cmdDoctor,
+	"serve":     cmdServe,
+	"rules":     func(_ context.Context, a []string) (int, error) { return cmdRules(a) },
+	"explain":   func(_ context.Context, a []string) (int, error) { return cmdExplain(a) },
+	"init":      func(_ context.Context, a []string) (int, error) { return cmdInit(a) },
 }
 
 func run(ctx context.Context, args []string) (int, error) {

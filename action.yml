@@ -8,7 +8,7 @@ branding:
 
 inputs:
   mode:
-    description: 'scan (whole repository) or diff (only what this change added)'
+    description: 'diff (only what this change added), scan (whole repository) or inventory (keep one issue listing what is already there)'
     default: diff
   base:
     description: 'Base ref for diff mode. Defaults to the pull request base, or the previous commit on a push.'
@@ -37,6 +37,9 @@ inputs:
   version:
     description: 'Release tag to install, such as v1.0.0. "latest" takes the newest; "source" builds the ref named in uses: and needs Go.'
     default: latest
+  token:
+    description: 'Token for inventory mode. The job needs issues: write.'
+    default: ${{ github.token }}
   args:
     description: 'Extra arguments passed through verbatim'
     default: ''
@@ -95,8 +98,18 @@ runs:
         fi
         echo "$bin" >> "$GITHUB_PATH"
 
+    # A step of its own, so the token never reaches the linters a scan runs.
+    - name: Update the inventory issue
+      if: inputs.mode == 'inventory'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        SLOPCOP_EXTRA: ${{ inputs.args }}
+      run: slopcop inventory --post $SLOPCOP_EXTRA
+
     - name: Run SlopCop
       id: run
+      if: inputs.mode != 'inventory'
       shell: bash
       env:
         SLOPCOP_MODE: ${{ inputs.mode }}
@@ -144,7 +157,7 @@ runs:
           diff) cmd=(slopcop diff "$base") ;;
           scan) cmd=(slopcop scan) ;;
           *)
-            echo "::error::mode must be diff or scan, not '$SLOPCOP_MODE'"
+            echo "::error::mode must be diff, scan or inventory, not '$SLOPCOP_MODE'"
             exit 2
             ;;
         esac

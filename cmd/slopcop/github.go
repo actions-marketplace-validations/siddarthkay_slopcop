@@ -72,6 +72,47 @@ func cmdReview(ctx context.Context, args []string) (int, error) {
 		owner, name, number, res.Files, plural(res.Files)))
 }
 
+// cmdInventory keeps the standing issue without the App: from a terminal, or
+// from a scheduled job that has a token. It prints the issue unless told to
+// post it, because an issue on a public repository notifies people.
+func cmdInventory(ctx context.Context, args []string) (int, error) {
+	fs := flag.NewFlagSet("inventory", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	repoFlag := fs.String("repo", "", "owner/name (default: from GITHUB_REPOSITORY or the git remote)")
+	post := fs.Bool("post", false, "open or update the issue, instead of printing it")
+	if err := parseFlags(fs, args); err != nil {
+		return 2, err
+	}
+
+	owner, name, err := resolveRepo(*repoFlag)
+	if err != nil {
+		return 2, err
+	}
+	token := githubToken()
+	if token == "" {
+		return 2, fmt.Errorf("no GitHub token: set GITHUB_TOKEN, or run `gh auth login`")
+	}
+
+	client := gh.NewTokenClient(token)
+	repo, err := client.Repo(ctx, owner, name)
+	if err != nil {
+		return 2, err
+	}
+	options := gh.ReportOptions{Force: true, Standalone: true}
+	if !*post {
+		options.Preview = os.Stdout
+	}
+	if _, err := gh.ReportRepo(ctx, client, *repo, options); err != nil {
+		return 2, err
+	}
+	if *post {
+		fmt.Fprintf(os.Stderr, "inventory of %s is up to date\n", repo.FullName)
+	} else {
+		fmt.Fprintln(os.Stderr, "preview only: nothing was posted. Pass --post to open or update the issue.")
+	}
+	return 0, nil
+}
+
 // resolveRepo works out which repository is meant: the flag, the variable a
 // workflow already sets, or the origin remote.
 func resolveRepo(flagValue string) (string, string, error) {

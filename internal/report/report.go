@@ -66,6 +66,8 @@ type Input struct {
 	Colour *bool
 	// Limit caps how many findings are listed. Zero means every one.
 	Limit int
+	// Standalone leaves the App's comment commands out of an inventory.
+	Standalone bool
 }
 
 // Write renders in the requested format.

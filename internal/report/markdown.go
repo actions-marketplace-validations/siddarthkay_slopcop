@@ -117,7 +117,10 @@ func Inventory(in Input, offenders string) string {
 	if in.Commit != "" {
 		fmt.Fprintf(&b, "Scanned `%s`.\n", short(in.Commit))
 	}
-	b.WriteString("Comment `/slopcop rescan` to run again. Disable a rule in `.slopcop.yaml`.\n")
+	if !in.Standalone {
+		b.WriteString("Comment `/slopcop rescan` to run again. ")
+	}
+	b.WriteString("Disable a rule in `.slopcop.yaml`.\n")
 	return b.String()
 }
 
