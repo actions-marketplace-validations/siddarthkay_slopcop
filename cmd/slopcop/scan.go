@@ -13,6 +13,7 @@ import (
 	"github.com/siddarthkay/slopcop/internal/adapters"
 	"github.com/siddarthkay/slopcop/internal/config"
 	"github.com/siddarthkay/slopcop/internal/diff"
+	"github.com/siddarthkay/slopcop/internal/gh"
 	"github.com/siddarthkay/slopcop/internal/report"
 	"github.com/siddarthkay/slopcop/internal/rules"
 	"github.com/siddarthkay/slopcop/internal/runner"
@@ -221,6 +222,7 @@ func cmdDiff(ctx context.Context, args []string) (int, error) {
 	fs.SetOutput(os.Stderr)
 	var c common
 	c.bind(fs)
+	prFile := fs.String("pr", "", "pull request JSON from GitHub: judge its title and description too")
 	if err := parseFlags(fs, args); err != nil {
 		return 2, err
 	}
@@ -252,6 +254,17 @@ func cmdDiff(ctx context.Context, args []string) (int, error) {
 
 	o := c.options(root, cfg)
 	o.Diff = diff.Parse(patch)
+	if *prFile != "" {
+		data, err := os.ReadFile(*prFile)
+		if err != nil {
+			return 2, err
+		}
+		pr, err := gh.ParsePullRequest(data)
+		if err != nil {
+			return 2, fmt.Errorf("reading %s: %w", *prFile, err)
+		}
+		o.PR = pr.Rules(cfg)
+	}
 	out, err := runner.Review(ctx, o)
 	if err != nil {
 		return 2, err

@@ -13,7 +13,7 @@ import (
 var prRules = []*PRRule{
 	{
 		ID:       "pr/empty-body",
-		Severity: finding.Error,
+		Severity: finding.Warn,
 		Message:  "Empty description. Say what changed and why, in two lines.",
 		Fn:       func(p *PR) bool { return len(strings.TrimSpace(p.Body)) < 20 },
 	},

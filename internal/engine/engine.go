@@ -493,6 +493,28 @@ func (e *Engine) LintText(text, label string) []finding.Finding {
 	return w.lintFile(f)
 }
 
+// LintChange runs the rules that need to see every file a change touched.
+func (e *Engine) LintChange(files []*source.File) []finding.Finding {
+	w := newWorker(e)
+	var out []finding.Finding
+	for _, rule := range e.reg.Change {
+		judged := make([]*source.File, 0, len(files))
+		for _, f := range files {
+			if !e.cfg.Ignored(f.Path) && e.cfg.Enabled(f.Path, rule.ID) {
+				judged = append(judged, f)
+			}
+		}
+		for _, hit := range rule.Fn(judged) {
+			msg := hit.Message
+			if msg == "" {
+				msg = rule.Message
+			}
+			out = append(out, w.finding(hit.File, rule.ID, rule.Severity, msg, hit.Line, snippetAt(hit.File, hit.Line)))
+		}
+	}
+	return out
+}
+
 // LintPullRequest runs the pull request rules over its metadata.
 func (e *Engine) LintPullRequest(pr *rules.PR) []finding.Finding {
 	if pr.MaxAdded == 0 {
@@ -503,18 +525,18 @@ func (e *Engine) LintPullRequest(pr *rules.PR) []finding.Finding {
 	}
 	var out []finding.Finding
 	for _, rule := range e.reg.PR {
-		if !e.cfg.Enabled("pull request", rule.ID) || !rule.Match(pr) {
+		if !e.cfg.Enabled(finding.PullRequest, rule.ID) || !rule.Match(pr) {
 			continue
 		}
 		out = append(out, finding.Finding{
 			RuleID:   rule.ID,
-			Severity: e.cfg.Severity("pull request", rule.ID, rule.Severity),
+			Severity: e.cfg.Severity(finding.PullRequest, rule.ID, rule.Severity),
 			Message:  rule.Message,
-			Path:     "pull request",
+			Path:     finding.PullRequest,
 			Snippet:  snippet([]byte(pr.Title)),
 			Source:   "slopcop",
 		})
 	}
-	out = append(out, e.LintText(pr.Body, "pull request")...)
+	out = append(out, e.LintText(pr.Body, finding.PullRequest)...)
 	return out
 }

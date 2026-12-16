@@ -260,6 +260,26 @@ func writeJSON(w io.Writer, in Input) error {
 	return enc.Encode(out)
 }
 
+// ReadJSON is the way back from writeJSON, for a step that reports on a scan it
+// did not run. The baselined findings come back as a count and nothing else.
+func ReadJSON(data []byte) (Input, error) {
+	var r jsonReport
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Input{}, err
+	}
+	if r.Version == "" {
+		return Input{}, fmt.Errorf("not a slopcop JSON report")
+	}
+	return Input{
+		Findings:  r.Findings,
+		Baselined: make([]finding.Finding, r.Baselined),
+		Scanned:   r.Scanned,
+		Commit:    r.Commit,
+		Notes:     r.Notes,
+		Failed:    r.Failed,
+	}, nil
+}
+
 // SARIF is what GitHub code scanning ingests. Uploading it puts findings inline
 // on the pull request without SlopCop needing write access to anything.
 // sarif mirrors the parts of the 2.1.0 schema SlopCop fills in.
@@ -307,6 +327,10 @@ func writeSARIF(w io.Writer, in Input) error {
 	results := make([]sarifResult, 0, len(in.Findings))
 
 	for _, f := range in.Findings {
+		// Code scanning rejects a result that is not in a file of the repository.
+		if !f.InTree() {
+			continue
+		}
 		if _, known := rules[f.RuleID]; !known {
 			rule := sarifRule{
 				ID:               f.RuleID,
@@ -380,21 +404,27 @@ func writeGitHub(w io.Writer, in Input) error {
 		case finding.Info:
 			kind = "notice"
 		}
+		if !f.InTree() {
+			fmt.Fprintf(w, "::%s title=%s::%s\n", kind, commandProperty.Replace(f.RuleID), commandMessage.Replace(f.Message))
+			continue
+		}
 		line := f.Line
 		if line < 1 {
 			line = 1
 		}
 		fmt.Fprintf(w, "::%s file=%s,line=%d,title=%s::%s\n",
-			kind, f.Path, line, escapeCommand(f.RuleID), escapeCommand(f.Message))
+			kind, commandProperty.Replace(f.Path), line, commandProperty.Replace(f.RuleID), commandMessage.Replace(f.Message))
 	}
 	return nil
 }
 
-// escapeCommand applies the escaping GitHub's workflow command syntax needs.
-func escapeCommand(s string) string {
-	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
-	return r.Replace(s)
-}
+// GitHub's workflow commands escape a message and a property differently. The
+// runner decodes colons and commas in a property only, so escaping them in the
+// message would print them as %3A and %2C.
+var (
+	commandMessage  = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	commandProperty = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+)
 
 // Checkstyle XML is what most CI dashboards and IDE plugins already parse.
 func writeCheckstyle(w io.Writer, in Input) error {

@@ -183,7 +183,9 @@ type PRRule struct {
 type Registry struct {
 	Line []*Rule
 	File []*FileRule
-	PR   []*PRRule
+	// Change rules run on a diff only. A whole tree is not one change.
+	Change []*ChangeRule
+	PR     []*PRRule
 
 	matcher *prefilter.Matcher
 	always  []int32
@@ -210,6 +212,7 @@ func build() *Registry {
 	r.Line = append(r.Line, structureRules...)
 	r.File = append(r.File, densityRules...)
 	r.File = append(r.File, shapeRules...)
+	r.Change = append(r.Change, changeRules...)
 	r.PR = append(r.PR, prRules...)
 
 	b := prefilter.NewBuilder()
@@ -232,6 +235,9 @@ func build() *Registry {
 	r.matcher = b.Build()
 
 	for _, rule := range r.File {
+		r.byID[rule.ID] = rule
+	}
+	for _, rule := range r.Change {
 		r.byID[rule.ID] = rule
 	}
 	for _, rule := range r.PR {
@@ -310,6 +316,9 @@ func (r *Registry) Docs() []Doc {
 	}
 	for _, rule := range r.File {
 		docs = append(docs, Doc{rule.ID, rule.Severity, rule.Message, "file", nil})
+	}
+	for _, rule := range r.Change {
+		docs = append(docs, Doc{rule.ID, rule.Severity, rule.Message, "change", nil})
 	}
 	for _, rule := range r.PR {
 		docs = append(docs, Doc{rule.ID, rule.Severity, rule.Message, "pull-request", rule.Hits})

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/siddarthkay/slopcop/internal/gh"
+	"github.com/siddarthkay/slopcop/internal/report"
 	"github.com/siddarthkay/slopcop/internal/runner"
 )
 
@@ -109,6 +110,42 @@ func cmdInventory(ctx context.Context, args []string) (int, error) {
 		fmt.Fprintf(os.Stderr, "inventory of %s is up to date\n", repo.FullName)
 	} else {
 		fmt.Fprintln(os.Stderr, "preview only: nothing was posted. Pass --post to open or update the issue.")
+	}
+	return 0, nil
+}
+
+// cmdComment posts a report somebody else produced. It is separate from the
+// scan so that the scan, and the linters it runs, never hold the token.
+func cmdComment(ctx context.Context, args []string) (int, error) {
+	fs := flag.NewFlagSet("comment", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	repoFlag := fs.String("repo", "", "owner/name (default: from GITHUB_REPOSITORY or the git remote)")
+	path := fs.String("report", "", "report written by --format json")
+	if err := parseFlags(fs, args); err != nil {
+		return 2, err
+	}
+	number, err := strconv.Atoi(fs.Arg(0))
+	if err != nil {
+		return 2, fmt.Errorf("comment needs a pull request number")
+	}
+	data, err := os.ReadFile(*path)
+	if err != nil {
+		return 2, fmt.Errorf("comment needs --report: %w", err)
+	}
+	in, err := report.ReadJSON(data)
+	if err != nil {
+		return 2, fmt.Errorf("reading %s: %w", *path, err)
+	}
+	owner, name, err := resolveRepo(*repoFlag)
+	if err != nil {
+		return 2, err
+	}
+	token := githubToken()
+	if token == "" {
+		return 2, fmt.Errorf("no GitHub token: set GITHUB_TOKEN, or run `gh auth login`")
+	}
+	if err := gh.NewTokenClient(token).CommentReport(ctx, owner, name, number, in); err != nil {
+		return 2, err
 	}
 	return 0, nil
 }

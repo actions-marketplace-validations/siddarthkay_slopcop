@@ -23,6 +23,7 @@ const usage = `slopcop — fail the build when a change ships unreviewed AI slop
   slopcop [path]              scan a checked-out repository (default .)
   slopcop diff [base-ref]     scan only what a branch added, or a diff on stdin
   slopcop review <n>          scan a pull request through the GitHub API
+  slopcop comment <n>         put a JSON report in the pull request's one comment
   slopcop inventory           preview one issue listing the slop already there
   slopcop baseline            record today's findings so only new slop fails
   slopcop debt                what the baseline is holding
@@ -72,6 +73,7 @@ var commands = map[string]func(context.Context, []string) (int, error){
 	"review":    cmdReview,
 	"scan":      cmdScan,
 	"inventory": cmdInventory,
+	"comment":   cmdComment,
 	"baseline":  cmdBaseline,
 	"debt":      cmdDebt,
 	"doctor":    cmdDoctor,
