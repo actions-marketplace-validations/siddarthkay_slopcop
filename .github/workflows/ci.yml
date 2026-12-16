@@ -98,6 +98,27 @@ jobs:
           test "${{ steps.scan.outputs.errors }}" = 0
           jq -e '.version == "2.1.0"' slopcop.sarif
 
+  linters:
+    name: The action installs its linters
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - uses: ./
+        with:
+          version: source
+          mode: scan
+          linters: all
+
+      - name: Every linter is found
+        run: |
+          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop doctor --json \
+            | jq -e '[.adapters[] | select(.path) | .name] | contains(["eslint", "golangci-lint", "ruff", "semgrep"])'
+
   # The jobs above run this commit's code. This one runs the last release, the
   # way every other repository does, so a broken download shows up here first.
   published:

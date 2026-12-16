@@ -21,7 +21,7 @@ func (*Ruff) Bin() string  { return "ruff" }
 
 func (*Ruff) Owns(paths []string) []string { return filterExt(paths, "py", "pyi") }
 
-func (*Ruff) Ready(string) (bool, string) { return true, "" }
+func (*Ruff) Ready(string, []string) (bool, string) { return true, "" }
 
 // ruffSelect is what SlopCop asks ruff to look for. Anything outside this list
 // is a repository's own business.

@@ -37,8 +37,14 @@ inputs:
   version:
     description: 'Release tag to install, such as v1.0.0. "latest" takes the newest; "source" builds the ref named in uses: and needs Go.'
     default: latest
+  linters:
+    description: 'Linters to install first: any of eslint, golangci-lint, ruff and semgrep, or all. Empty uses what the runner has.'
+    default: ''
+  comment:
+    description: 'Keep one comment with the findings on the pull request. The job needs pull-requests: write.'
+    default: 'false'
   token:
-    description: 'Token for inventory mode. The job needs issues: write.'
+    description: 'Used to read the pull request, to comment, and by inventory mode. Never passed to a linter.'
     default: ${{ github.token }}
   args:
     description: 'Extra arguments passed through verbatim'
@@ -98,7 +104,20 @@ runs:
         fi
         echo "$bin" >> "$GITHUB_PATH"
 
-    # A step of its own, so the token never reaches the linters a scan runs.
+    - name: Install linters
+      if: inputs.linters != '' && inputs.mode != 'inventory'
+      shell: bash
+      env:
+        SLOPCOP_LINTERS: ${{ inputs.linters }}
+      run: |
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          echo "::error::linters cannot be installed on a Windows runner."
+          exit 1
+        fi
+        sh "$GITHUB_ACTION_PATH/scripts/install-linters.sh" "$RUNNER_TEMP/slopcop-linters" $SLOPCOP_LINTERS
+
+    # The token stays in steps of its own, so it never reaches the linters a
+    # scan runs.
     - name: Update the inventory issue
       if: inputs.mode == 'inventory'
       shell: bash
@@ -106,6 +125,20 @@ runs:
         GITHUB_TOKEN: ${{ inputs.token }}
         SLOPCOP_EXTRA: ${{ inputs.args }}
       run: slopcop inventory --post $SLOPCOP_EXTRA
+
+    # Read live, because the event payload is frozen when the run is created: a
+    # re-run would judge a description that has since been fixed.
+    - name: Read the pull request
+      if: inputs.mode == 'diff' && github.event.pull_request.number
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        SLOPCOP_PR: ${{ github.event.pull_request.number }}
+      run: |
+        pr="$RUNNER_TEMP/slopcop-pr.json"
+        curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -o "$pr" \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$SLOPCOP_PR" \
+          || cp "$GITHUB_EVENT_PATH" "$pr"
 
     - name: Run SlopCop
       id: run
@@ -162,6 +195,9 @@ runs:
             ;;
         esac
         cmd+=(--root "$SLOPCOP_PATH")
+        pr="$RUNNER_TEMP/slopcop-pr.json"
+        [ "$SLOPCOP_MODE" = "diff" ] && [ -f "$pr" ] && cmd+=(--pr "$pr")
+        [ -d "$RUNNER_TEMP/slopcop-linters" ] && export SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters"
         [ -n "$SLOPCOP_FAIL_ON" ] && cmd+=(--fail-on "$SLOPCOP_FAIL_ON")
         [ "$SLOPCOP_ADAPTERS" = "false" ] && cmd+=(--no-adapters)
         [ "$SLOPCOP_BASELINE" = "false" ] && cmd+=(--no-baseline)
@@ -192,3 +228,13 @@ runs:
         fi
 
         exit "$status"
+
+    - name: Comment on the pull request
+      if: ${{ !cancelled() && inputs.comment == 'true' && steps.run.outputs.failed != '' && github.event.pull_request.number }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        SLOPCOP_PR: ${{ github.event.pull_request.number }}
+      run: |
+        slopcop comment "$SLOPCOP_PR" --report "$RUNNER_TEMP/slopcop.json" \
+          || echo "::warning::SlopCop could not comment. The job needs pull-requests: write, which a pull request from a fork never gets."

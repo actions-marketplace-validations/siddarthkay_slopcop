@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"testing"
 
@@ -17,6 +18,13 @@ func TestGolangCIFallsBackToV1(t *testing.T) {
 		t.Skip("the stand-in linter is a shell script")
 	}
 	dir := t.TempDir()
+	module := filepath.Join(dir, "backend")
+	if err := os.Mkdir(module, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	bin := filepath.Join(dir, "golangci-lint")
 	script := `#!/bin/sh
 for arg in "$@"; do
@@ -31,12 +39,40 @@ echo '{"Issues":[{"FromLinter":"funlen","Text":"too long","Pos":{"Filename":"mai
 	}
 
 	found, err := (&GolangCI{}).Execute(context.Background(), Run{
-		Root: dir, Bin: bin, Paths: []string{"main.go"}, Cfg: config.Default(),
+		Root: dir, Bin: bin, Paths: []string{"backend/main.go"}, Cfg: config.Default(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 1 || found[0].RuleID != "shape/long-function" || found[0].Path != "main.go" {
+	if len(found) != 1 || found[0].RuleID != "shape/long-function" || found[0].Path != "backend/main.go" {
 		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestGoModulesFindsNestedModules(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"backend/api", "tools/gen", "scripts"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mod := range []string{"backend/go.mod", "tools/gen/go.mod"} {
+		if err := os.WriteFile(filepath.Join(root, mod), []byte("module x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := goModules(root, []string{"backend/main.go", "backend/api/a.go", "tools/gen/g.go", "scripts/one.go"})
+	if want := []string{"backend", "tools/gen"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if ok, _ := (&GolangCI{}).Ready(root, []string{"scripts/one.go"}); ok {
+		t.Error("ready with no module to lint")
+	}
+}
+
+func TestLintersNeverSeeTokens(t *testing.T) {
+	got := withoutTokens([]string{"PATH=/bin", "GITHUB_TOKEN=a", "GH_TOKEN=b", "SLOPCOP_GITHUB_TOKEN=c", "HOME=/root"})
+	if want := []string{"PATH=/bin", "HOME=/root"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
 	}
 }

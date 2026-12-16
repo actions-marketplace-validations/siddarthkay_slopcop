@@ -20,7 +20,7 @@ func (*Clippy) Bin() string  { return "cargo" }
 
 func (*Clippy) Owns(paths []string) []string { return filterExt(paths, "rs") }
 
-func (*Clippy) Ready(root string) (bool, string) {
+func (*Clippy) Ready(root string, _ []string) (bool, string) {
 	if !exists(root, "Cargo.toml") {
 		return false, "no Cargo.toml at the repository root"
 	}

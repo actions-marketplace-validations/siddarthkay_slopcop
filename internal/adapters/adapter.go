@@ -68,9 +68,9 @@ type Adapter interface {
 	// Owns returns the paths this adapter should be asked about.
 	Owns(paths []string) []string
 	// Ready reports whether the adapter can run against this repository, given
-	// that its binary exists. A Rust adapter needs a Cargo.toml; an eslint
-	// adapter needs somewhere to resolve plugins from.
-	Ready(root string) (bool, string)
+	// that its binary exists and the paths it owns. A Rust adapter needs a
+	// Cargo.toml; an eslint adapter needs somewhere to resolve plugins from.
+	Ready(root string, owned []string) (bool, string)
 	// Execute runs the tool and returns findings already mapped into SlopCop's
 	// vocabulary.
 	Execute(ctx context.Context, r Run) ([]finding.Finding, error)
@@ -261,7 +261,7 @@ func RunAll(ctx context.Context, o Options) *Results {
 		}
 		st.Path = path
 
-		if ok, why := a.Ready(o.Root); !ok {
+		if ok, why := a.Ready(o.Root, owned); !ok {
 			st.Reason = why
 			outcomes[i] = outcome{status: st}
 			logf("adapter %s skipped: %s", a.Name(), why)
@@ -308,7 +308,7 @@ func RunAll(ctx context.Context, o Options) *Results {
 }
 
 // Probe reports what is installed without running anything, for doctor.
-func Probe(root string, cfg *config.Resolved, tc *Toolchain) []Status {
+func Probe(root string, paths []string, cfg *config.Resolved, tc *Toolchain) []Status {
 	if tc == nil {
 		tc = NewToolchain(cfg.Toolchain)
 	}
@@ -326,7 +326,7 @@ func Probe(root string, cfg *config.Resolved, tc *Toolchain) []Status {
 			}
 			st.Path = path
 			st.Version = tc.Version(a.Bin(), path, versionArgs(a.Bin())...)
-			if ok, why := a.Ready(root); !ok {
+			if ok, why := a.Ready(root, a.Owns(paths)); !ok {
 				st.Reason = why
 				break
 			}
@@ -400,6 +400,7 @@ func writeTemp(pattern string, content []byte) (string, func(), error) {
 func output(ctx context.Context, root, bin string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = root
+	cmd.Env = withoutTokens(os.Environ())
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 
@@ -415,6 +416,20 @@ func output(ctx context.Context, root, bin string, args ...string) ([]byte, erro
 		return nil, fmt.Errorf("%s: %s", err, msg)
 	}
 	return out, nil
+}
+
+// withoutTokens keeps GitHub credentials away from the linters. None needs one,
+// and a repository's own eslint config is code this repository did not write.
+func withoutTokens(env []string) []string {
+	kept := make([]string, 0, len(env))
+	for _, entry := range env {
+		switch name, _, _ := strings.Cut(entry, "="); name {
+		case "GITHUB_TOKEN", "GH_TOKEN", "SLOPCOP_GITHUB_TOKEN":
+		default:
+			kept = append(kept, entry)
+		}
+	}
+	return kept
 }
 
 // decodeFirstJSON reads one JSON document out of a tool's stdout and ignores

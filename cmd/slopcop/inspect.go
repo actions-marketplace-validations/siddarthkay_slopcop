@@ -264,8 +264,6 @@ func cmdDoctor(ctx context.Context, args []string) (int, error) {
 	if err := parseFlags(fs, args); err != nil {
 		return 2, err
 	}
-	_ = ctx
-
 	abs, err := resolveRoot(*root)
 	if err != nil {
 		return 2, err
@@ -280,7 +278,11 @@ func cmdDoctor(ctx context.Context, args []string) (int, error) {
 
 	reg := rules.All()
 	problems := reg.Verify()
-	statuses := adapters.Probe(abs, cfg, adapters.NewToolchain(cfg.Toolchain))
+	paths, err := walk.List(ctx, walk.Options{Root: abs, Keep: func(p string) bool { return !cfg.Ignored(p) }})
+	if err != nil {
+		return 2, err
+	}
+	statuses := adapters.Probe(abs, paths, cfg, adapters.NewToolchain(cfg.Toolchain))
 
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
