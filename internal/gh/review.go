@@ -15,7 +15,7 @@ import (
 	"github.com/siddarthkay/slopcop/internal/engine"
 	"github.com/siddarthkay/slopcop/internal/finding"
 	"github.com/siddarthkay/slopcop/internal/report"
-	"github.com/siddarthkay/slopcop/internal/rules"
+	"github.com/siddarthkay/slopcop/internal/source"
 )
 
 // CheckName is what the check run is called, and therefore what a branch
@@ -101,27 +101,26 @@ func Review(ctx context.Context, c *Client, owner, repo string, pr *PullRequest)
 	res := &Result{Config: cfg, Commit: pr.Head.SHA}
 
 	files := diff.Parse(patch)
+	var added []*source.File
 	for _, f := range files {
 		if f.Binary || f.Path == "" || cfg.Ignored(f.Path) {
 			continue
 		}
 		res.Files++
-		res.Findings = append(res.Findings, eng.LintEntries(f.Path, diff.AddedLines(f.Patch))...)
+		entries := diff.AddedLines(f.Patch)
+		res.Findings = append(res.Findings, eng.LintEntries(f.Path, entries)...)
+		added = append(added, source.ParseEntries(f.Path, entries))
 	}
+	res.Findings = append(res.Findings, eng.LintChange(added)...)
 
-	res.Findings = append(res.Findings, eng.LintPullRequest(&rules.PR{
-		Title:     pr.Title,
-		Body:      pr.Body,
-		Additions: pr.Additions,
-		Files:     pr.Files,
-		MaxAdded:  cfg.MaxAddedLines,
-		MaxFiles:  cfg.MaxChangedFiles,
-	})...)
+	if judged := pr.Rules(cfg); judged != nil {
+		res.Findings = append(res.Findings, eng.LintPullRequest(judged)...)
+	}
 
 	messages, err := c.CommitMessages(ctx, owner, repo, pr.Number)
 	if err == nil {
 		for i, msg := range messages {
-			label := fmt.Sprintf("commit %d", i+1)
+			label := fmt.Sprintf("%s%d", finding.CommitLabel, i+1)
 			res.Findings = append(res.Findings, eng.LintText(msg, label)...)
 		}
 	}
@@ -230,7 +229,7 @@ func stripArchiveRoot(name string) string {
 func Annotations(findings []finding.Finding) []Annotation {
 	out := make([]Annotation, 0, len(findings))
 	for _, f := range findings {
-		if f.Line <= 0 {
+		if f.Line <= 0 || !f.InTree() {
 			continue
 		}
 		level := "warning"

@@ -28,7 +28,7 @@ func (*Semgrep) Owns(paths []string) []string {
 	)
 }
 
-func (*Semgrep) Ready(string) (bool, string) { return true, "" }
+func (*Semgrep) Ready(string, []string) (bool, string) { return true, "" }
 
 var semgrepInterest = Interest{
 	"slopcop-empty-catch":             {ID: "code/empty-catch", Severity: finding.Error},

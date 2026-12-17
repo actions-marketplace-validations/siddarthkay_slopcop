@@ -41,7 +41,7 @@ var eslintConfigNames = []string{
 	".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", ".eslintrc.yml",
 }
 
-func (e *ESLint) Ready(root string) (bool, string) {
+func (e *ESLint) Ready(root string, _ []string) (bool, string) {
 	// A config shipped with the toolchain is the deterministic path: same rules
 	// for every repository, plugins resolvable without the repo installing them.
 	if shipped := os.Getenv("SLOPCOP_ESLINT_CONFIG"); shipped != "" {

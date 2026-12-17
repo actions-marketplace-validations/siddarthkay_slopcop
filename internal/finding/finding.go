@@ -96,6 +96,19 @@ func (f Finding) Fingerprint() string {
 // finding.
 func normaliseSnippet(s string) string { return strings.Join(strings.Fields(s), " ") }
 
+// PullRequest and CommitLabel stand in for a path when a finding is about the
+// words around a change and not about a file in it.
+const (
+	PullRequest = "pull request"
+	CommitLabel = "commit "
+)
+
+// InTree reports whether the finding points at a file. The rest have nowhere
+// to be annotated.
+func (f Finding) InTree() bool {
+	return f.Path != PullRequest && !strings.HasPrefix(f.Path, CommitLabel)
+}
+
 // Location renders path:line, or just the path for findings with no line.
 func (f Finding) Location() string {
 	if f.Line > 0 {

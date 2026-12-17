@@ -27,6 +27,7 @@ import (
 	"github.com/siddarthkay/slopcop/internal/engine"
 	"github.com/siddarthkay/slopcop/internal/finding"
 	"github.com/siddarthkay/slopcop/internal/rules"
+	"github.com/siddarthkay/slopcop/internal/source"
 	"github.com/siddarthkay/slopcop/internal/version"
 	"github.com/siddarthkay/slopcop/internal/walk"
 )
@@ -156,14 +157,18 @@ func Review(ctx context.Context, o Options) (*Outcome, error) {
 	out := &Outcome{Commit: walk.HeadSHA(o.Root)}
 	var found []finding.Finding
 	var paths []string
+	var added []*source.File
 
 	for _, f := range o.Diff {
 		if f.Binary || f.Path == "" || o.Cfg.Ignored(f.Path) {
 			continue
 		}
 		paths = append(paths, f.Path)
-		found = append(found, eng.LintEntries(f.Path, diff.AddedLines(f.Patch))...)
+		entries := diff.AddedLines(f.Patch)
+		found = append(found, eng.LintEntries(f.Path, entries)...)
+		added = append(added, source.ParseEntries(f.Path, entries))
 	}
+	found = append(found, eng.LintChange(added)...)
 	out.Paths = paths
 
 	if o.PR != nil {

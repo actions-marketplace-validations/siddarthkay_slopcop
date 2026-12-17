@@ -25,10 +25,10 @@ src/upload.ts
 |---|---|
 | `artifact/*` | The conversation left in the file: pasted assistant scaffolding, placeholders, AI attribution, filler copy, fabricated keys |
 | `prose/*` | Writing tells in comments, markdown, descriptions and commit messages: binary contrast, throat-clearing, weasel attribution, inflated verbs |
-| `comment/*` | Comments that earn nothing: restating the next line, section labels, banners, commented-out code, unowned TODOs |
+| `comment/*` | Comments that earn nothing: restating the next line, the same explanation twice in one change, section labels, banners, commented-out code, unowned TODOs |
 | `code/*` | Errors thrown away, debug prints, sleeps standing in for synchronisation |
 | `structure/*`, `shape/*` | Whether the code is in its simplest form, and whether one function is too much to hold in your head |
-| `density/*` | Slop that is a rate rather than a line: em dashes everywhere, bold scattered through, more comment than code |
+| `density/*` | Slop that is a rate rather than a line: em dashes everywhere, bold scattered through, more comment than code, in one file or across a change |
 | `pr/*` | The description and the size: no preamble, no recap, no closer, capped lists |
 
 `slopcop rules` prints every one. `slopcop explain <id>` prints why it exists,
@@ -141,8 +141,26 @@ jobs:
       - uses: siddarthkay/slopcop@v1
 ```
 
-It judges only what the pull request added, and findings land as inline
-annotations on the diff. On a push it judges the last commit.
+It judges only what the pull request added, plus its title and description.
+Findings land as inline annotations on the diff. On a push it judges the last
+commit.
+
+Annotations are easy to miss: they show next to the line, and a warning leaves
+the check green. To get one comment on the pull request as well, rewritten in
+place on every push:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+
+# ...
+      - uses: siddarthkay/slopcop@v1
+        with: { comment: true }
+```
+
+A pull request from a fork gets a read-only token, so it keeps the annotations
+and goes without the comment.
 
 | Input | Default | |
 |---|---|---|
@@ -154,15 +172,29 @@ annotations on the diff. On a push it judges the last commit.
 | `fail-on` | from the config | `error`, `warn`, `info` or `never` |
 | `adapters` | `true` | `false` for native rules only |
 | `baseline` | `true` | `false` to judge what `.slopcop-baseline.json` already accepted |
+| `linters` | | Linters to install first: any of `eslint`, `golangci-lint`, `ruff` and `semgrep`, or `all` |
+| `comment` | `false` | Keep one comment with the findings on the pull request |
 | `summary` | `true` | Write the report to the job summary |
 | `version` | `latest` | Release tag to install, or `source` to build the ref in `uses:` |
-| `token` | the job's token | Used by `inventory` only |
+| `token` | the job's token | Reads the pull request, comments, and updates the inventory. Never passed to a linter |
 | `args` | | Extra flags, passed through |
 
 The outputs are `findings`, `errors` and `failed`. `inventory` sets none of them.
 
-The action installs SlopCop and no linters. An adapter runs when its linter is
-already on the runner and is skipped when it is not.
+### Linters
+
+By default the action installs SlopCop alone, and an adapter runs only when its
+linter is already on the runner. `linters` installs the pinned ones, with the
+configuration and plugins SlopCop needs:
+
+```yaml
+- uses: siddarthkay/slopcop@v1
+  with: { linters: eslint golangci-lint semgrep }
+```
+
+Installing `eslint` yourself is not enough, because SlopCop brings its own rules
+and plugins. `golangci-lint` needs Go on the runner, and it lints every module a
+change touches, wherever its `go.mod` is. Windows runners are not supported.
 
 `@v1` moves with each release. To pin a build, pin both halves:
 

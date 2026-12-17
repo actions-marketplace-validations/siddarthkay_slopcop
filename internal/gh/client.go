@@ -6,6 +6,7 @@ package gh
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -20,13 +21,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/siddarthkay/slopcop/internal/config"
+	"github.com/siddarthkay/slopcop/internal/report"
+	"github.com/siddarthkay/slopcop/internal/rules"
 )
 
-// APIBase is overridable for GitHub Enterprise.
-var APIBase = "https://api.github.com"
+// APIBase is overridable for GitHub Enterprise, which sets this variable in
+// every workflow.
+var APIBase = cmp.Or(os.Getenv("GITHUB_API_URL"), "https://api.github.com")
 
 // Client is an authenticated GitHub client.
 type Client struct {
@@ -417,6 +424,7 @@ type PullRequest struct {
 	MergedAt  string `json:"merged_at"`
 	User      struct {
 		Login string `json:"login"`
+		Type  string `json:"type"`
 	} `json:"user"`
 	Head struct {
 		SHA string `json:"sha"`
@@ -426,6 +434,42 @@ type PullRequest struct {
 		SHA string `json:"sha"`
 		Ref string `json:"ref"`
 	} `json:"base"`
+}
+
+// Rules is the part of a pull request the rules judge. A bot's description is
+// a changelog nobody here wrote, so it is left out.
+func (pr *PullRequest) Rules(cfg *config.Resolved) *rules.PR {
+	if pr.User.Type == "Bot" {
+		return nil
+	}
+	return &rules.PR{
+		Title:     pr.Title,
+		Body:      pr.Body,
+		Additions: pr.Additions,
+		Files:     pr.Files,
+		MaxAdded:  cfg.MaxAddedLines,
+		MaxFiles:  cfg.MaxChangedFiles,
+	}
+}
+
+// ParsePullRequest reads a pull request as the API returns it, or a workflow
+// event that carries one.
+func ParsePullRequest(data []byte) (*PullRequest, error) {
+	var doc struct {
+		PullRequest
+		Event *PullRequest `json:"pull_request"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	pr := &doc.PullRequest
+	if doc.Event != nil {
+		pr = doc.Event
+	}
+	if pr.Number == 0 {
+		return nil, errors.New("no pull request in it")
+	}
+	return pr, nil
 }
 
 // PullRequest fetches one.
@@ -557,6 +601,27 @@ type Comment struct {
 // one when it does not, so a busy pull request gets one comment rather than one
 // per push.
 func (c *Client) UpsertComment(ctx context.Context, owner, repo string, number int, marker, body string) error {
+	existing, err := c.findComment(ctx, owner, repo, number, marker)
+	if err != nil {
+		return err
+	}
+	return c.writeComment(ctx, owner, repo, number, existing, body)
+}
+
+// CommentReport keeps the one comment on a pull request current. A clean
+// report is only worth saying where an earlier one was not.
+func (c *Client) CommentReport(ctx context.Context, owner, repo string, number int, in report.Input) error {
+	existing, err := c.findComment(ctx, owner, repo, number, report.Marker)
+	if err != nil {
+		return err
+	}
+	if existing == nil && len(in.Findings) == 0 {
+		return nil
+	}
+	return c.writeComment(ctx, owner, repo, number, existing, report.Summary(in))
+}
+
+func (c *Client) findComment(ctx context.Context, owner, repo string, number int, marker string) (*Comment, error) {
 	var existing *Comment
 	err := c.paginate(ctx, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", owner, repo, number),
 		func(page []byte) error {
@@ -571,10 +636,10 @@ func (c *Client) UpsertComment(ctx context.Context, owner, repo string, number i
 			}
 			return nil
 		})
-	if err != nil {
-		return err
-	}
+	return existing, err
+}
 
+func (c *Client) writeComment(ctx context.Context, owner, repo string, number int, existing *Comment, body string) error {
 	payload := map[string]string{"body": body}
 	if existing != nil {
 		return c.patch(ctx,

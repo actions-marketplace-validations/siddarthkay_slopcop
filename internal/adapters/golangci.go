@@ -3,6 +3,10 @@ package adapters
 import (
 	"context"
 	_ "embed"
+	"fmt"
+	"path"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
@@ -24,11 +28,35 @@ func (*GolangCI) Bin() string  { return "golangci-lint" }
 
 func (*GolangCI) Owns(paths []string) []string { return filterExt(paths, "go") }
 
-func (*GolangCI) Ready(root string) (bool, string) {
-	if !exists(root, "go.mod", "go.work") {
-		return false, "no go.mod or go.work at the repository root"
+func (*GolangCI) Ready(root string, owned []string) (bool, string) {
+	if len(goModules(root, owned)) == 0 {
+		return false, "no go.mod above any Go file"
 	}
 	return true, ""
+}
+
+// goModules finds the module each file belongs to, as directories relative to
+// the root. golangci-lint answers for one module at a time, and plenty of
+// repositories keep theirs in a subdirectory.
+func goModules(root string, paths []string) []string {
+	seen := map[string]bool{}
+	var modules []string
+	for _, p := range paths {
+		for dir := path.Dir(p); ; dir = path.Dir(dir) {
+			if exists(filepath.Join(root, dir), "go.mod") {
+				if !seen[dir] {
+					seen[dir] = true
+					modules = append(modules, dir)
+				}
+				break
+			}
+			if dir == "." || dir == "/" {
+				break
+			}
+		}
+	}
+	sort.Strings(modules)
+	return modules
 }
 
 // golangciInterest is the subset of golangci-lint's opinions SlopCop asked for,
@@ -99,16 +127,34 @@ type golangciReport struct {
 }
 
 func (g *GolangCI) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
+	var found []finding.Finding
+	for _, module := range goModules(r.Root, r.Paths) {
+		issues, err := g.lintModule(ctx, r, filepath.Join(r.Root, module))
+		if err != nil {
+			return nil, fmt.Errorf("module %s: %w", module, err)
+		}
+		found = append(found, issues...)
+	}
+	return found, nil
+}
+
+func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding.Finding, error) {
 	// golangci-lint v2 changed both the config schema and the output flag, and
 	// the two versions are still both in use. Trying v2 and falling back beats
 	// parsing a version string and guessing what the next release calls things.
 	//
 	// Absolute paths, because v2 otherwise reports each issue relative to its
 	// own package directory and a repository-relative path is what everything
-	// downstream is keyed on. v1 has no such flag and is relative to the root.
-	out, err := g.run(ctx, r, golangciConfigV2, "--output.json.path", "stdout", "--path-mode", "abs")
+	// downstream is keyed on. v1 has no such flag and is relative to the module.
+	out, err := g.run(ctx, r.Bin, dir, golangciConfigV2, "--output.json.path", "stdout", "--path-mode", "abs")
 	if err != nil || !looksLikeJSON(out) {
-		out, err = g.run(ctx, r, golangciConfigV1, "--out-format", "json")
+		v2Err := err
+		out, err = g.run(ctx, r.Bin, dir, golangciConfigV1, "--out-format", "json")
+		// v2 rejecting v1's flag says only that this is v2, and would bury the
+		// reason the first attempt failed.
+		if err != nil && v2Err != nil && strings.Contains(err.Error(), "unknown flag: --out-format") {
+			return nil, v2Err
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +172,11 @@ func (g *GolangCI) Execute(ctx context.Context, r Run) ([]finding.Finding, error
 
 	var found []finding.Finding
 	for _, issue := range report.Issues {
-		path := relative(r.Root, issue.Pos.Filename)
+		file := issue.Pos.Filename
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		path := relative(r.Root, file)
 		if !wanted[path] {
 			continue
 		}
@@ -149,7 +199,7 @@ func (g *GolangCI) Execute(ctx context.Context, r Run) ([]finding.Finding, error
 
 // run invokes golangci-lint with a configuration SlopCop supplies, so the
 // answer does not depend on what the repository has enabled for itself.
-func (g *GolangCI) run(ctx context.Context, r Run, config []byte, flags ...string) ([]byte, error) {
+func (g *GolangCI) run(ctx context.Context, bin, dir string, config []byte, flags ...string) ([]byte, error) {
 	cfgPath, cleanup, err := writeTemp("slopcop-golangci-*.yaml", config)
 	if err != nil {
 		return nil, err
@@ -157,7 +207,7 @@ func (g *GolangCI) run(ctx context.Context, r Run, config []byte, flags ...strin
 	defer cleanup()
 
 	args := append([]string{"run", "--config", cfgPath, "--issues-exit-code", "0"}, flags...)
-	return output(ctx, r.Root, r.Bin, append(args, "./...")...)
+	return output(ctx, dir, bin, append(args, "./...")...)
 }
 
 // narrow filters the two general-purpose linters down to their slop checks and
