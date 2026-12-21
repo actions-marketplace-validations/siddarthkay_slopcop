@@ -24,7 +24,7 @@ const usage = `slopcop — fail the build when a change ships unreviewed AI slop
   slopcop diff [base-ref]     scan only what a branch added, or a diff on stdin
   slopcop review <n>          scan a pull request through the GitHub API
   slopcop comment <n>         put a JSON report in the pull request's one comment
-  slopcop inventory           preview one issue listing the slop already there
+  slopcop inventory           preview one issue listing every finding already there
   slopcop baseline            record today's findings so only new slop fails
   slopcop debt                what the baseline is holding
   slopcop rules [id]          every rule, or one in detail

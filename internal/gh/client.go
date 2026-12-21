@@ -350,6 +350,7 @@ func (a *App) Installations(ctx context.Context) ([]Installation, error) {
 // Repo is the subset of a repository SlopCop reads.
 type Repo struct {
 	FullName      string `json:"full_name"`
+	HTMLURL       string `json:"html_url"`
 	Name          string `json:"name"`
 	DefaultBranch string `json:"default_branch"`
 	Archived      bool   `json:"archived"`

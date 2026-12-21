@@ -218,9 +218,10 @@ For GitHub code scanning instead of annotations, upload SARIF. The job needs
 
 ### Keep an issue for what is already there
 
-`inventory` scans the default branch and keeps a single issue listing the slop
-in it. Each run rewrites that issue in place, closes it when the repository
-comes clean, and reopens it if slop returns.
+`inventory` keeps a single issue listing every finding on the default branch,
+grouped by rule and linked to its line. Each run rewrites that issue in place,
+says what changed since the last one, closes it when the repository comes
+clean, and reopens it if slop returns.
 
 ```yaml
 name: slopcop inventory
@@ -237,13 +238,19 @@ jobs:
   inventory:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: siddarthkay/slopcop@v1
-        with: { mode: inventory }
+        with:
+          mode: inventory
+          linters: all
 ```
 
-It reads the repository through the API, so there is nothing to check out, and
-it uses the native rules only. `slopcop inventory` prints the same issue from a
-terminal without posting it.
+With a checkout it runs the same scan a pull request gets, so use the same
+`linters` in both and the two agree. Without one it reads the repository
+through the API, with the native rules only. The run's summary page has the
+full list, for the day an issue is too small to hold it.
+
+`slopcop inventory` prints the issue from a terminal without posting it.
 
 ## Install it as a GitHub App
 

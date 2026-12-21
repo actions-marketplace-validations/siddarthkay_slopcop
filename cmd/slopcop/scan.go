@@ -140,8 +140,11 @@ func (c *common) emit(out *runner.Outcome, extra ...string) (int, error) {
 		Notes:     append(out.Notes, extra...),
 		Colour:    colourChoice(c.colour),
 	}
-	if c.verbose {
-		for _, st := range out.Adapters {
+	for _, st := range out.Adapters {
+		if st.Available && st.Reason == "" {
+			in.Linters = append(in.Linters, st.Name)
+		}
+		if c.verbose {
 			in.Notes = append(in.Notes, adapterNote(st))
 		}
 	}

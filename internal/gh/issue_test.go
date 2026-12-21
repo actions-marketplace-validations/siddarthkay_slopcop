@@ -11,6 +11,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/siddarthkay/slopcop/internal/finding"
+	"github.com/siddarthkay/slopcop/internal/version"
 )
 
 type fakeGitHub struct {
@@ -95,5 +98,45 @@ func TestInventoryRewritesTheExistingIssue(t *testing.T) {
 	last := fake.writes[len(fake.writes)-1]
 	if last != "PATCH /repos/o/r/issues/7" || fake.issue != nil {
 		t.Errorf("want issue 7 rewritten and none opened, got %v", fake.writes)
+	}
+}
+
+func TestInventoryFromACheckoutScanSkipsTheAPIScan(t *testing.T) {
+	var body bytes.Buffer
+	fake := runReport(t, &fakeGitHub{}, ReportOptions{Preview: &body, Standalone: true, Scanned: &Result{
+		Commit:   "feedfacefeedface",
+		Linters:  []string{"eslint"},
+		Findings: []finding.Finding{{RuleID: "shape/long-function", Severity: finding.Warn, Message: "Split it.", Path: "a.ts", Line: 3, Source: "eslint"}},
+	}})
+	if len(fake.writes) != 0 {
+		t.Errorf("a preview wrote to GitHub: %v", fake.writes)
+	}
+	got := body.String()
+	if !strings.Contains(got, "shape/long-function") || strings.Contains(got, "code/empty-catch") {
+		t.Errorf("want the checkout's findings and not the tarball's:\n%s", got)
+	}
+	state := ReadState(got)
+	if state == nil || state.SHA != "feedfacefeedface" || !strings.HasSuffix(state.Tools, " eslint") {
+		t.Errorf("state: %+v", state)
+	}
+}
+
+func TestInventoryComparesOnlyLikeWithLike(t *testing.T) {
+	scan := func(existingTools string) string {
+		state := `{"sha":"old","scannedAt":"2026-12-14T06:00:00Z","counts":{"error":5,"warn":0,"info":0},"tools":"` + existingTools + `"}`
+		issue, _ := json.Marshal(map[string]any{"number": 7, "body": "<!-- slopcop:state " + state + " -->"})
+		var body bytes.Buffer
+		runReport(t, &fakeGitHub{existing: string(issue)}, ReportOptions{Force: true, Preview: &body, Standalone: true})
+		return body.String()
+	}
+	if got := scan(version.Version); !strings.Contains(got, "Since the last scan on 14 Dec 2026: errors 5 → 1.") {
+		t.Errorf("same tools should show a trend:\n%s", got)
+	}
+	got := scan("v0.0.1 eslint")
+	if strings.Contains(got, "Since the last scan") || !strings.Contains(got, "new comparison") {
+		t.Errorf("different tools should not:\n%s", got)
+	}
+	if state := ReadState(got); state.First == nil || state.First.Counts.Error != 1 {
+		t.Errorf("the comparison should restart from this scan: %+v", state.First)
 	}
 }

@@ -101,6 +101,9 @@ jobs:
   linters:
     name: The action installs its linters
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -118,6 +121,15 @@ jobs:
         run: |
           SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop doctor --json \
             | jq -e '[.adapters[] | select(.path) | .name] | contains(["eslint", "golangci-lint", "ruff", "semgrep"])'
+
+      # A preview: it reads the issues and writes nothing.
+      - name: The inventory is built from that scan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          slopcop scan --fail-on never --format json --output "$RUNNER_TEMP/inventory.json"
+          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop inventory --report "$RUNNER_TEMP/inventory.json" \
+            | grep 'with SlopCop'
 
   # The jobs above run this commit's code. This one runs the last release, the
   # way every other repository does, so a broken download shows up here first.
