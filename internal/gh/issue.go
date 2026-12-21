@@ -13,6 +13,7 @@ import (
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 	"github.com/siddarthkay/slopcop/internal/report"
+	"github.com/siddarthkay/slopcop/internal/version"
 )
 
 // The standing issue is also the database. Its body carries a JSON marker with
@@ -24,6 +25,9 @@ const (
 	// IssueTitle is its title, rewritten on every update so a renamed issue
 	// comes back.
 	IssueTitle = "SlopCop: slop inventory"
+
+	// GitHub refuses an issue body over 65536 characters.
+	issueLimit = 60000
 
 	listedOffenders  = 10
 	maxOffenses      = 20
@@ -38,6 +42,28 @@ type State struct {
 	ScannedAt string    `json:"scannedAt"`
 	Counts    Counts    `json:"counts"`
 	Offenses  []Offense `json:"offenses"`
+	// First is the oldest scan the counts can still be compared with.
+	First *Mark `json:"first,omitempty"`
+	// Tools is what did the judging. Counts from different tools are not a
+	// trend, they are a different question.
+	Tools string `json:"tools,omitempty"`
+}
+
+// Mark is the tally at one moment.
+type Mark struct {
+	At     string `json:"at"`
+	Counts Counts `json:"counts"`
+}
+
+func (m *Mark) snapshot() *report.Snapshot {
+	if m == nil {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, m.At)
+	if err != nil {
+		return nil
+	}
+	return &report.Snapshot{At: at, Counts: finding.Counts{Error: m.Counts.Error, Warn: m.Counts.Warn, Info: m.Counts.Info}}
 }
 
 // Counts is the tally at the last scan.
@@ -82,6 +108,14 @@ type ReportOptions struct {
 	// Preview, when set, receives the issue body and nothing is written to
 	// GitHub.
 	Preview io.Writer
+	// Full, when set, receives the report with nothing shortened to fit an
+	// issue.
+	Full io.Writer
+	// Scanned is a scan somebody already ran on a checkout, linters included.
+	// Without it the repository is read through the API with the native rules.
+	Scanned *Result
+	// RunURL links the issue to the workflow run that wrote it.
+	RunURL string
 	// Now is injectable so retention can be tested without waiting ninety days.
 	Now time.Time
 }
@@ -104,35 +138,35 @@ func ReportRepo(ctx context.Context, c *Client, repo Repo, o ReportOptions) (*Re
 		previous = ReadState(existing.Body)
 	}
 
-	sha, err := c.HeadSHA(ctx, owner, repo.Name, repo.DefaultBranch)
+	res := o.Scanned
+	if res == nil {
+		sha, err := c.HeadSHA(ctx, owner, repo.Name, repo.DefaultBranch)
+		if err != nil {
+			return nil, err
+		}
+		if !o.Force && o.Offense == nil && previous != nil && previous.SHA == sha {
+			return nil, nil
+		}
+		res, err = ScanRepo(ctx, c, owner, repo.Name, sha)
+		if err != nil || res == nil {
+			return nil, err
+		}
+	}
+
+	state, inv := describe(repo, res, previous, o)
+
+	marker, err := json.Marshal(state)
 	if err != nil {
 		return nil, err
 	}
-	if !o.Force && o.Offense == nil && previous != nil && previous.SHA == sha {
-		return nil, nil
+	prefix := fmt.Sprintf("<!-- slopcop:state %s -->\n", marker)
+	if o.Full != nil {
+		if _, err := io.WriteString(o.Full, report.RenderInventory(inv)); err != nil {
+			return nil, err
+		}
 	}
-
-	res, err := ScanRepo(ctx, c, owner, repo.Name, sha)
-	if err != nil || res == nil {
-		return nil, err
-	}
-
-	var carried []Offense
-	if previous != nil {
-		carried = previous.Offenses
-	}
-	tally := finding.Tally(res.Findings)
-	state := State{
-		SHA:       sha,
-		ScannedAt: o.Now.UTC().Format(time.RFC3339),
-		Counts:    Counts{Error: tally.Error, Warn: tally.Warn, Info: tally.Info},
-		Offenses:  mergeOffenses(carried, o.Offense, o.Now),
-	}
-
-	body, err := renderIssue(state, res, o.Standalone)
-	if err != nil {
-		return nil, err
-	}
+	inv.Limit = issueLimit - len(prefix)
+	body := prefix + report.RenderInventory(inv)
 	if o.Preview != nil {
 		_, err := io.WriteString(o.Preview, body)
 		return res, err
@@ -148,6 +182,56 @@ func ReportRepo(ctx context.Context, c *Client, repo Repo, o ReportOptions) (*Re
 		return nil, err
 	}
 	return res, nil
+}
+
+// describe turns one scan into what the issue remembers and what it says.
+func describe(repo Repo, res *Result, previous *State, o ReportOptions) (State, report.Inventory) {
+	var carried []Offense
+	if previous != nil {
+		carried = previous.Offenses
+	}
+	tally := finding.Tally(res.Findings)
+	now := Mark{At: o.Now.UTC().Format(time.RFC3339), Counts: Counts{Error: tally.Error, Warn: tally.Warn, Info: tally.Info}}
+	state := State{
+		SHA:       res.Commit,
+		ScannedAt: now.At,
+		Counts:    now.Counts,
+		Offenses:  mergeOffenses(carried, o.Offense, o.Now),
+		First:     &now,
+		Tools:     strings.TrimSpace(version.Version + " " + strings.Join(res.Linters, ",")),
+	}
+	inv := report.Inventory{
+		Input: report.Input{
+			Findings:   res.Findings,
+			Baselined:  res.Baselined,
+			Commit:     res.Commit,
+			Notes:      res.Notes,
+			Linters:    res.Linters,
+			Standalone: o.Standalone,
+		},
+		RepoURL:   repo.HTMLURL,
+		RunURL:    o.RunURL,
+		Version:   version.Version,
+		At:        o.Now.UTC(),
+		Offenders: offenderTable(state.Offenses),
+	}
+
+	// The trend carries forward only when the last scan asked the same
+	// question. A scan by an older SlopCop recorded no tools, and counts as a
+	// change.
+	switch {
+	case previous == nil:
+	case previous.Tools != state.Tools:
+		inv.ToolsChanged = true
+	default:
+		last := Mark{At: previous.ScannedAt, Counts: previous.Counts}
+		state.First = &last
+		if previous.First != nil {
+			state.First = previous.First
+		}
+		inv.Previous, inv.First = last.snapshot(), state.First.snapshot()
+	}
+	return state, inv
 }
 
 // mergeOffenses folds a new offense in, drops the ones past retention, and caps
@@ -173,24 +257,6 @@ func mergeOffenses(existing []Offense, add *Offense, now time.Time) []Offense {
 		kept = kept[:maxOffenses]
 	}
 	return kept
-}
-
-func renderIssue(state State, res *Result, standalone bool) (string, error) {
-	encoded, err := json.Marshal(state)
-	if err != nil {
-		return "", err
-	}
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "<!-- slopcop:state %s -->\n", encoded)
-	b.WriteString(report.Inventory(report.Input{
-		Findings:   res.Findings,
-		Baselined:  res.Baselined,
-		Commit:     state.SHA,
-		Notes:      res.Notes,
-		Standalone: standalone,
-	}, offenderTable(state.Offenses)))
-	return b.String(), nil
 }
 
 func offenderTable(offenses []Offense) string {

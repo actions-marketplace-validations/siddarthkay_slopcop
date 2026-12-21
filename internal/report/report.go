@@ -68,6 +68,9 @@ type Input struct {
 	Limit int
 	// Standalone leaves the App's comment commands out of an inventory.
 	Standalone bool
+	// Linters names the adapters that ran, so a later scan can tell whether
+	// its counts are comparable with this one.
+	Linters []string
 }
 
 // Write renders in the requested format.
@@ -232,6 +235,7 @@ type jsonReport struct {
 	Failed    bool              `json:"failed"`
 	Baselined int               `json:"baselined"`
 	Notes     []string          `json:"notes,omitempty"`
+	Linters   []string          `json:"linters,omitempty"`
 	Findings  []finding.Finding `json:"findings"`
 	ByRule    []finding.Pair    `json:"byRule,omitempty"`
 	ByFile    []finding.Pair    `json:"byFile,omitempty"`
@@ -248,6 +252,7 @@ func writeJSON(w io.Writer, in Input) error {
 		Failed:    in.Failed,
 		Baselined: len(in.Baselined),
 		Notes:     in.Notes,
+		Linters:   in.Linters,
 		Findings:  in.Findings,
 		ByRule:    finding.TallyBy(in.Findings, func(f finding.Finding) string { return f.RuleID }),
 		ByFile:    finding.TallyBy(in.Findings, func(f finding.Finding) string { return f.Path }),
@@ -276,6 +281,7 @@ func ReadJSON(data []byte) (Input, error) {
 		Scanned:   r.Scanned,
 		Commit:    r.Commit,
 		Notes:     r.Notes,
+		Linters:   r.Linters,
 		Failed:    r.Failed,
 	}, nil
 }

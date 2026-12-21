@@ -31,6 +31,8 @@ type Result struct {
 	Files     int
 	Truncated bool
 	Notes     []string
+	// Linters names the adapters that contributed, when a checkout was scanned.
+	Linters []string
 }
 
 // Failed reports whether the result should fail the check.

@@ -8,7 +8,7 @@ branding:
 
 inputs:
   mode:
-    description: 'diff (only what this change added), scan (whole repository) or inventory (keep one issue listing what is already there)'
+    description: 'diff (only what this change added), scan (whole repository) or inventory (keep one issue listing everything already there)'
     default: diff
   base:
     description: 'Base ref for diff mode. Defaults to the pull request base, or the previous commit on a push.'
@@ -105,7 +105,7 @@ runs:
         echo "$bin" >> "$GITHUB_PATH"
 
     - name: Install linters
-      if: inputs.linters != '' && inputs.mode != 'inventory'
+      if: inputs.linters != ''
       shell: bash
       env:
         SLOPCOP_LINTERS: ${{ inputs.linters }}
@@ -115,16 +115,6 @@ runs:
           exit 1
         fi
         sh "$GITHUB_ACTION_PATH/scripts/install-linters.sh" "$RUNNER_TEMP/slopcop-linters" $SLOPCOP_LINTERS
-
-    # The token stays in steps of its own, so it never reaches the linters a
-    # scan runs.
-    - name: Update the inventory issue
-      if: inputs.mode == 'inventory'
-      shell: bash
-      env:
-        GITHUB_TOKEN: ${{ inputs.token }}
-        SLOPCOP_EXTRA: ${{ inputs.args }}
-      run: slopcop inventory --post $SLOPCOP_EXTRA
 
     # Read live, because the event payload is frozen when the run is created: a
     # re-run would judge a description that has since been fixed.
@@ -142,7 +132,6 @@ runs:
 
     - name: Run SlopCop
       id: run
-      if: inputs.mode != 'inventory'
       shell: bash
       env:
         SLOPCOP_MODE: ${{ inputs.mode }}
@@ -159,6 +148,18 @@ runs:
         set -euo pipefail
 
         repo() { git -C "$SLOPCOP_PATH" "$@"; }
+
+        json="$RUNNER_TEMP/slopcop.json"
+        if [ "$SLOPCOP_MODE" = "inventory" ]; then
+          # With a checkout the inventory comes from the same scan a pull
+          # request gets, linters included. Without one the next step reads the
+          # repository through the API instead.
+          if [ "$(repo rev-parse --is-inside-work-tree 2>/dev/null)" = "true" ]; then
+            slopcop scan --root "$SLOPCOP_PATH" --fail-on never --format json --output "$json" $SLOPCOP_EXTRA
+            echo "report=$json" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
+        fi
 
         base="$SLOPCOP_BASE"
         if [ "$SLOPCOP_MODE" = "diff" ] && [ -z "$base" ]; then
@@ -206,7 +207,6 @@ runs:
         # The report goes to the log in the requested format, and to a JSON file
         # read below for the counts.
         report="$RUNNER_TEMP/slopcop-report"
-        json="$RUNNER_TEMP/slopcop.json"
 
         status=0
         "${cmd[@]}" --format "$SLOPCOP_FORMAT" | tee "$report" || status=$?
@@ -228,6 +228,20 @@ runs:
         fi
 
         exit "$status"
+
+    # The token stays in steps of their own, so it never reaches the linters a
+    # scan runs.
+    - name: Update the inventory issue
+      if: inputs.mode == 'inventory'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        SLOPCOP_REPORT: ${{ steps.run.outputs.report }}
+      run: |
+        set -euo pipefail
+        cmd=(slopcop inventory --post)
+        [ -n "$SLOPCOP_REPORT" ] && cmd+=(--report "$SLOPCOP_REPORT")
+        "${cmd[@]}" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Comment on the pull request
       if: ${{ !cancelled() && inputs.comment == 'true' && steps.run.outputs.failed != '' && github.event.pull_request.number }}

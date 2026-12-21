@@ -165,6 +165,14 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 		return nil, err
 	}
 
+	// Code that does not compile here gets no answer from the other linters,
+	// and "no findings" would be a lie about a module nobody could read.
+	for _, issue := range report.Issues {
+		if issue.FromLinter == "typecheck" {
+			return nil, fmt.Errorf("the code does not compile here, so nothing was linted: %s", issue.Text)
+		}
+	}
+
 	wanted := make(map[string]bool, len(r.Paths))
 	for _, p := range r.Paths {
 		wanted[p] = true

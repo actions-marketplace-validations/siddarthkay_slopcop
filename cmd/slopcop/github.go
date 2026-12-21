@@ -81,8 +81,27 @@ func cmdInventory(ctx context.Context, args []string) (int, error) {
 	fs.SetOutput(os.Stderr)
 	repoFlag := fs.String("repo", "", "owner/name (default: from GITHUB_REPOSITORY or the git remote)")
 	post := fs.Bool("post", false, "open or update the issue, instead of printing it")
+	scanned := fs.String("report", "", "report written by `slopcop scan --format json` on a checkout, instead of reading the repository through the API")
 	if err := parseFlags(fs, args); err != nil {
 		return 2, err
+	}
+
+	options := gh.ReportOptions{Force: true, Standalone: true, RunURL: runURL()}
+	if *scanned != "" {
+		data, err := os.ReadFile(*scanned)
+		if err != nil {
+			return 2, err
+		}
+		in, err := report.ReadJSON(data)
+		if err != nil {
+			return 2, fmt.Errorf("reading %s: %w", *scanned, err)
+		}
+		if in.Commit == "" {
+			return 2, fmt.Errorf("%s names no commit: scan a git checkout", *scanned)
+		}
+		options.Scanned = &gh.Result{
+			Findings: in.Findings, Baselined: in.Baselined, Commit: in.Commit, Notes: in.Notes, Linters: in.Linters,
+		}
 	}
 
 	owner, name, err := resolveRepo(*repoFlag)
@@ -99,8 +118,9 @@ func cmdInventory(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	options := gh.ReportOptions{Force: true, Standalone: true}
-	if !*post {
+	if *post {
+		options.Full = os.Stdout
+	} else {
 		options.Preview = os.Stdout
 	}
 	if _, err := gh.ReportRepo(ctx, client, *repo, options); err != nil {
@@ -112,6 +132,15 @@ func cmdInventory(ctx context.Context, args []string) (int, error) {
 		fmt.Fprintln(os.Stderr, "preview only: nothing was posted. Pass --post to open or update the issue.")
 	}
 	return 0, nil
+}
+
+// runURL is the workflow run this process is part of, when it is in one.
+func runURL() string {
+	server, repo, run := os.Getenv("GITHUB_SERVER_URL"), os.Getenv("GITHUB_REPOSITORY"), os.Getenv("GITHUB_RUN_ID")
+	if server == "" || repo == "" || run == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/%s/actions/runs/%s", server, repo, run)
 }
 
 // cmdComment posts a report somebody else produced. It is separate from the
