@@ -277,8 +277,9 @@ func merge(native []finding.Finding, ext *adapters.Results) []finding.Finding {
 	return deduped
 }
 
-// restrictToAdded keeps only the adapter findings that land on a line this
-// change added.
+// restrictToAdded keeps the adapter findings that are about this change: the
+// ones on a line it added, and, for the few rules a change can trip on a line
+// it never touched, the ones anywhere in a file it edited.
 func restrictToAdded(found []finding.Finding, files []diff.File) []finding.Finding {
 	added := map[string]map[int]bool{}
 	for _, f := range files {
@@ -290,7 +291,11 @@ func restrictToAdded(found []finding.Finding, files []diff.File) []finding.Findi
 	}
 	var out []finding.Finding
 	for _, f := range found {
-		if lines, ok := added[f.Path]; ok && lines[f.Line] {
+		lines, edited := added[f.Path]
+		if !edited {
+			continue
+		}
+		if lines[f.Line] || rules.ScopeOf(f.RuleID) == rules.ScopeFile {
 			out = append(out, f)
 		}
 	}

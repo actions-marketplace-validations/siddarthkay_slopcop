@@ -54,6 +54,39 @@ var externalRules = []ExternalRule{
 		[]string{"ruff", "eslint"}},
 }
 
+// Scope is how far from the lines a change added one of its findings may sit
+// and still be about that change.
+type Scope int
+
+const (
+	// ScopeLine is a finding about the line it is on. On a line the change did
+	// not add, it is somebody else's.
+	ScopeLine Scope = iota
+	// ScopeFile is a finding the change can cause on a line it never touched.
+	// It is reported from anywhere in a file the change edited, which also
+	// brings up the ones that were there before.
+	ScopeFile
+)
+
+// fileScoped are the rules judged over a whole changed file. A parameter stops
+// being read when its last use is deleted, and the finding lands on the
+// signature. A suppression goes stale the same way, and one that names no rule
+// was written last year and hides what is added under it today.
+var fileScoped = map[string]bool{
+	"structure/dead-parameter":     true,
+	"artifact/blanket-suppression": true,
+	"artifact/unused-suppression":  true,
+}
+
+// ScopeOf is the scope a rule's findings are filtered to when a change, and
+// not a whole tree, is being judged.
+func ScopeOf(ruleID string) Scope {
+	if fileScoped[ruleID] {
+		return ScopeFile
+	}
+	return ScopeLine
+}
+
 // ExternalRule documents an id produced outside the native engine.
 type ExternalRule struct {
 	ID       string
