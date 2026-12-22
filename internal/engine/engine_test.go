@@ -209,3 +209,48 @@ Let me know if you have any questions!
 	Additions: 40,
 	MaxAdded:  1000,
 }
+
+// One corrective contrast is ordinary engineering prose. It is reported for
+// information and nothing fails on it.
+func TestOneProseTellIsInformation(t *testing.T) {
+	found := lint(t, "notes.md", "The index is rebuilt on boot. It's not a cache, it's the only copy.\n")
+	for _, f := range found {
+		if f.RuleID == "density/prose-tells" {
+			t.Errorf("one contrast was reported as a pattern: %+v", f)
+		}
+		if f.RuleID == "prose/binary-contrast" && f.Severity != finding.Info {
+			t.Errorf("one contrast is %s, want info", f.Severity)
+		}
+	}
+	if !contains(ruleIDs(found), "prose/binary-contrast") {
+		t.Error("the contrast was not reported at all")
+	}
+}
+
+// The same construction three times in a short text is a habit of the text.
+func TestRepeatedProseTellsAreReportedAsARate(t *testing.T) {
+	src := "It's not a cache, it's an index.\n" +
+		"It's not a queue, it's a log.\n" +
+		"It's not a lock, it's a lease.\n"
+	var tells []finding.Finding
+	for _, f := range lint(t, "notes.md", src) {
+		if f.RuleID == "density/prose-tells" {
+			tells = append(tells, f)
+		}
+	}
+	if len(tells) != 1 || tells[0].Line != 1 || tells[0].Severity != finding.Warn {
+		t.Fatalf("got %+v, want one warning on the first line", tells)
+	}
+}
+
+// A long document earns a few of these words honestly. The rate is what is
+// judged, so the same three uses that condemn a paragraph pass in a manual.
+func TestProseTellsAreJudgedAgainstLength(t *testing.T) {
+	filler := strings.Repeat("The writer flushes the buffer when the segment is closed by the caller.\n", 80)
+	src := "The store is robust against a torn write.\n" + filler +
+		"A robust checksum covers every record.\n" + filler +
+		"Recovery is robust to a missing tail.\n"
+	if got := ruleIDs(lint(t, "manual.md", src)); contains(got, "density/prose-tells") {
+		t.Errorf("three uses in two thousand words were reported as a pattern: %v", got)
+	}
+}

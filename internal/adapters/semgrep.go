@@ -3,6 +3,8 @@ package adapters
 import (
 	"context"
 	_ "embed"
+	"fmt"
+	"strings"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 )
@@ -55,6 +57,15 @@ type semgrepOutput struct {
 			Lines   string `json:"lines"`
 		} `json:"extra"`
 	} `json:"results"`
+	Errors []semgrepError `json:"errors"`
+}
+
+// semgrepError is one entry of the report's error list. Semgrep exits zero
+// with a full list of results beside it, so this is the only place a rule that
+// failed to load or a file that failed to parse is ever mentioned.
+type semgrepError struct {
+	Message string `json:"message"`
+	Path    string `json:"path"`
 }
 
 func (s *Semgrep) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
@@ -74,14 +85,34 @@ func (s *Semgrep) Execute(ctx context.Context, r Run) ([]finding.Finding, error)
 	}
 	args = append(args, r.Paths...)
 
-	out, err := output(ctx, r.Root, r.Bin, args...)
+	out, err := invoke(ctx, invocation{Dir: r.Root, Bin: r.Bin, Args: args})
+	var parsed semgrepOutput
+	decodeErr := decodeFirstJSON(out, &parsed)
 	if err != nil {
+		if decodeErr == nil && len(parsed.Errors) > 0 {
+			err = explain(err, parsed.Errors[0].Message)
+		}
 		return nil, err
 	}
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
 
-	var parsed semgrepOutput
-	if err := decodeFirstJSON(out, &parsed); err != nil {
-		return nil, err
+	wanted := make(map[string]bool, len(r.Paths))
+	for _, p := range r.Paths {
+		wanted[p] = true
+	}
+
+	// An error about one of the files scanned costs that file. Anything else
+	// is about a rule or about semgrep itself, and a rule that did not load is
+	// a question nobody asked of any file.
+	var unread Unread
+	for _, e := range parsed.Errors {
+		path := relative(r.Root, e.Path)
+		if e.Path == "" || !wanted[path] {
+			return nil, fmt.Errorf("semgrep reported an error: %s", clip(strings.Join(strings.Fields(e.Message), " ")))
+		}
+		unread.add(path, e.Message)
 	}
 
 	var found []finding.Finding
@@ -95,14 +126,23 @@ func (s *Semgrep) Execute(ctx context.Context, r Run) ([]finding.Finding, error)
 				break
 			}
 		}
-		f, ok := emit(semgrepInterest, r.Cfg, s.Name(), id,
+		f, ok := emit(semgrepInterest, r.Cfg, s.Name(), sharedRule(id),
 			relative(r.Root, res.Path), res.Start.Line, res.Start.Col,
 			res.Extra.Message, firstLine(res.Extra.Lines))
 		if ok {
 			found = append(found, f)
 		}
 	}
-	return found, nil
+	return found, unread.orNil()
+}
+
+// sharedRule drops the language a pack rule is written for, which is the last
+// part of its id, leaving the id the interest list is keyed on.
+func sharedRule(id string) string {
+	if cut := strings.LastIndexByte(id, '-'); cut > 0 {
+		return id[:cut]
+	}
+	return id
 }
 
 func firstLine(s string) string {

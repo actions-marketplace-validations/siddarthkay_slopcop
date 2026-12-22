@@ -5,9 +5,20 @@
 # Every rule here is one SlopCop already asks in Go, Python and JavaScript
 # through a dedicated adapter. The ids match, so a finding reads the same
 # whichever language it came from and one entry in `disable` covers all of them.
+#
+# There is one rule per language. Semgrep parses every pattern of a rule in
+# every language the rule lists and drops the whole rule when one does not
+# parse, so a Ruby pattern in a rule that also listed Java once cost every
+# language that rule. The id ends in the language and the adapter strips it:
+# slopcop-empty-catch-java and slopcop-empty-catch-ruby are one SlopCop rule.
+#
+# A try with a finally is written out next to the same try without one, because
+# semgrep does not match either against the other. Where the catch binds a
+# name the finding is moved onto it, so it lands on the catch and not on the
+# try several lines above.
 rules:
-  - id: slopcop-empty-catch
-    languages: [java, kotlin, csharp, scala, swift, ruby, php, cpp, c]
+  - id: slopcop-empty-catch-java
+    languages: [java]
     severity: ERROR
     message: Empty catch. Handle the error or let it propagate.
     patterns:
@@ -15,89 +26,826 @@ rules:
           - pattern: |
               try { ... } catch ($T $E) { }
           - pattern: |
+              try { ... } catch ($T $E) { } finally { ... }
+      - focus-metavariable: $E
+
+  - id: slopcop-empty-catch-kotlin
+    languages: [kotlin]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($E: $T) { }
+          - pattern: |
+              try { ... } catch ($E: $T) { } finally { ... }
+      - focus-metavariable: $E
+
+  - id: slopcop-empty-catch-csharp
+    languages: [csharp]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($T $E) { }
+                  - pattern: |
+                      try { ... } catch ($T $E) { } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($T) { }
+                  - pattern: |
+                      try { ... } catch ($T) { } finally { ... }
+              - focus-metavariable: $T
+          - pattern: |
+              try { ... } catch { }
+          - pattern: |
+              try { ... } catch { } finally { ... }
+
+  - id: slopcop-empty-catch-scala
+    languages: [scala]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch { case $E: $T => }
+                  - pattern: |
+                      try { ... } catch { case $E: $T => } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch { case $E: $T => () }
+                  - pattern: |
+                      try { ... } catch { case $E: $T => () } finally { ... }
+              - focus-metavariable: $E
+
+  # Only a bare catch. `catch $P { }` would also cover a catch that names a
+  # pattern, but it crashes semgrep's matcher on every bare catch in the file.
+  - id: slopcop-empty-catch-swift
+    languages: [swift]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern: |
+          do { ... } catch { }
+
+  - id: slopcop-empty-catch-ruby
+    languages: [ruby]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - pattern: |
               begin
-              ...
+                ...
               rescue
               end
+          - pattern: |
+              begin
+                ...
+              rescue
+              ensure
+                ...
+              end
+          - pattern: |
+              begin
+                ...
+              rescue $T
+              end
+          - pattern: |
+              begin
+                ...
+              rescue $T
+              ensure
+                ...
+              end
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      begin
+                        ...
+                      rescue => $E
+                      end
+                  - pattern: |
+                      begin
+                        ...
+                      rescue => $E
+                      ensure
+                        ...
+                      end
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      begin
+                        ...
+                      rescue $T => $E
+                      end
+                  - pattern: |
+                      begin
+                        ...
+                      rescue $T => $E
+                      ensure
+                        ...
+                      end
+              - focus-metavariable: $E
 
-  - id: slopcop-log-and-swallow
-    languages: [java, kotlin, csharp, scala]
+  - id: slopcop-empty-catch-php
+    languages: [php]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($T $E) { }
+          - pattern: |
+              try { ... } catch ($T $E) { } finally { ... }
+      - focus-metavariable: $E
+
+  # In a pattern, catch (...) is semgrep's ellipsis, so this is a typed catch as
+  # well as a catch-all.
+  - id: slopcop-empty-catch-cpp
+    languages: [cpp]
+    severity: ERROR
+    message: Empty catch. Handle the error or let it propagate.
+    patterns:
+      - pattern: |
+          try { ... } catch (...) { }
+
+  - id: slopcop-log-and-swallow-java
+    languages: [java]
     severity: ERROR
     message: Caught, logged, swallowed. Rethrow or handle it.
     patterns:
-      - pattern: |
-          try { ... } catch ($T $E) { $LOG.$M(...); }
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($T $E) { $LOG.$M(...); }
+          - pattern: |
+              try { ... } catch ($T $E) { $LOG.$M(...); } finally { ... }
+      - focus-metavariable: $E
       - metavariable-regex:
           metavariable: $M
           regex: ^(?i)(log|info|warn|warning|error|debug|print|println)$
-      - pattern-not: |
-          try { ... } catch ($T $E) { $LOG.$M(...); throw ...; }
 
-  - id: slopcop-debug-logging
-    languages: [java, kotlin, csharp, scala, cpp, c, php, ruby, swift]
+  - id: slopcop-log-and-swallow-kotlin
+    languages: [kotlin]
+    severity: ERROR
+    message: Caught, logged, swallowed. Rethrow or handle it.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($E: $T) { $LOG.$M(...) }
+          - pattern: |
+              try { ... } catch ($E: $T) { $LOG.$M(...) } finally { ... }
+      - focus-metavariable: $E
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?i)(log|info|warn|warning|error|debug|print|println)$
+
+  - id: slopcop-log-and-swallow-csharp
+    languages: [csharp]
+    severity: ERROR
+    message: Caught, logged, swallowed. Rethrow or handle it.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($T $E) { $LOG.$M(...); }
+          - pattern: |
+              try { ... } catch ($T $E) { $LOG.$M(...); } finally { ... }
+      - focus-metavariable: $E
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?i)(log|log(trace|debug|information|warning|error|critical)|info|warn|warning|error|debug|write|writeline)$
+
+  - id: slopcop-log-and-swallow-scala
+    languages: [scala]
+    severity: ERROR
+    message: Caught, logged, swallowed. Rethrow or handle it.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch { case $E: $T => $LOG.$M(...) }
+          - pattern: |
+              try { ... } catch { case $E: $T => $LOG.$M(...) } finally { ... }
+      - focus-metavariable: $E
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(?i)(log|info|warn|warning|error|debug|print|println)$
+
+  - id: slopcop-debug-logging-java
+    languages: [java]
     severity: WARNING
     message: Debug print left in. Remove it or use the logger.
-    pattern-either:
-      - pattern: System.out.println(...)
-      - pattern: System.err.println(...)
-      - pattern: printf(...)
-      - pattern: Console.WriteLine(...)
-      - pattern: print(...)
-      - pattern: puts ...
-      - pattern: var_dump(...)
-      - pattern: print_r(...)
+    patterns:
+      - pattern-either:
+          - pattern: System.out.println(...)
+          - pattern: System.err.println(...)
 
-  - id: slopcop-redundant-boolean
-    languages: [java, kotlin, csharp, scala, php, cpp, c]
+  - id: slopcop-debug-logging-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: println(...)
+          - pattern: print(...)
+          - pattern: System.out.println(...)
+          - pattern: System.err.println(...)
+
+  - id: slopcop-debug-logging-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern: Console.WriteLine(...)
+
+  - id: slopcop-debug-logging-scala
+    languages: [scala]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: println(...)
+          - pattern: print(...)
+          - pattern: System.out.println(...)
+          - pattern: System.err.println(...)
+
+  # debugPrint and dump have no other use. print is also how a command-line
+  # tool writes its output, so it is held to the same test as printf in C.
+  - id: slopcop-debug-logging-swift
+    languages: [swift]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: debugPrint(...)
+          - pattern: dump(...)
+          - patterns:
+              - pattern: print($TEXT, ...)
+              - metavariable-regex:
+                  metavariable: $TEXT
+                  regex: (?i)^\W*(debug|dbg|xxx)\b
+
+  - id: slopcop-debug-logging-ruby
+    languages: [ruby]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: puts ...
+          - pattern: print(...)
+
+  # print_r with a second argument returns the text and prints nothing.
+  - id: slopcop-debug-logging-php
+    languages: [php]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: var_dump(...)
+          - pattern: print_r(...)
+      - pattern-not: print_r($V, true)
+
+  # As in C: only a print that says it is one.
+  - id: slopcop-debug-logging-cpp
+    languages: [cpp]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: printf($TEXT, ...)
+          - pattern: fprintf(stderr, $TEXT, ...)
+          - pattern: std::cout << $TEXT
+          - pattern: std::cerr << $TEXT
+      - metavariable-regex:
+          metavariable: $TEXT
+          regex: (?i)^\W*(debug|dbg|xxx)\b
+
+  # printf is how a C program talks to its user, so reporting every call would
+  # bury a command-line tool. Only a print that calls itself a debug print is
+  # reported.
+  - id: slopcop-debug-logging-c
+    languages: [c]
+    severity: WARNING
+    message: Debug print left in. Remove it or use the logger.
+    patterns:
+      - pattern-either:
+          - pattern: printf($TEXT, ...)
+          - pattern: fprintf(stderr, $TEXT, ...)
+          - pattern: puts($TEXT)
+      - metavariable-regex:
+          metavariable: $TEXT
+          regex: (?i)^\W*(debug|dbg|xxx)\b
+
+  - id: slopcop-redundant-boolean-java
+    languages: [java]
     severity: WARNING
     message: Comparing to a boolean. Use the expression itself.
-    pattern-either:
-      - pattern: $X == true
-      - pattern: $X == false
-      - pattern: $X != true
-      - pattern: $X != false
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
 
-  - id: slopcop-if-else-returns-boolean
-    languages: [java, kotlin, csharp, scala, php]
+  - id: slopcop-redundant-boolean-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-redundant-boolean-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-redundant-boolean-scala
+    languages: [scala]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-redundant-boolean-php
+    languages: [php]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-redundant-boolean-cpp
+    languages: [cpp]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-redundant-boolean-c
+    languages: [c]
+    severity: WARNING
+    message: Comparing to a boolean. Use the expression itself.
+    patterns:
+      - pattern-either:
+          - pattern: $X == true
+          - pattern: $X == false
+          - pattern: $X != true
+          - pattern: $X != false
+
+  - id: slopcop-if-else-returns-boolean-java
+    languages: [java]
     severity: WARNING
     message: Branching to return a boolean. Return the condition.
-    pattern-either:
-      - pattern: |
-          if ($C) { return true; } else { return false; }
-      - pattern: |
-          if ($C) { return false; } else { return true; }
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if ($C) { return true; } else { return false; }
+          - pattern: |
+              if ($C) { return false; } else { return true; }
 
-  - id: slopcop-pointless-rethrow
-    languages: [java, kotlin, csharp, scala]
+  - id: slopcop-if-else-returns-boolean-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: Branching to return a boolean. Return the condition.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if ($C) { return true } else { return false }
+          - pattern: |
+              if ($C) { return false } else { return true }
+          - pattern: |
+              if ($C) true else false
+          - pattern: |
+              if ($C) false else true
+
+  - id: slopcop-if-else-returns-boolean-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: Branching to return a boolean. Return the condition.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if ($C) { return true; } else { return false; }
+          - pattern: |
+              if ($C) { return false; } else { return true; }
+
+  - id: slopcop-if-else-returns-boolean-scala
+    languages: [scala]
+    severity: WARNING
+    message: Branching to return a boolean. Return the condition.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if ($C) true else false
+          - pattern: |
+              if ($C) false else true
+          - pattern: |
+              if ($C) { return true } else { return false }
+          - pattern: |
+              if ($C) { return false } else { return true }
+
+  - id: slopcop-if-else-returns-boolean-php
+    languages: [php]
+    severity: WARNING
+    message: Branching to return a boolean. Return the condition.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              if ($C) { return true; } else { return false; }
+          - pattern: |
+              if ($C) { return false; } else { return true; }
+
+  - id: slopcop-pointless-rethrow-java
+    languages: [java]
     severity: WARNING
     message: try/catch that only rethrows. Delete the try/catch.
-    pattern: |
-      try { ... } catch ($T $E) { throw $E; }
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($T $E) { throw $E; }
+          - pattern: |
+              try { ... } catch ($T $E) { throw $E; } finally { ... }
+      - focus-metavariable: $E
 
-  - id: slopcop-broad-except
-    languages: [java, kotlin, csharp, scala, php, ruby]
+  - id: slopcop-pointless-rethrow-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: try/catch that only rethrows. Delete the try/catch.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch ($E: $T) { throw $E }
+          - pattern: |
+              try { ... } catch ($E: $T) { throw $E } finally { ... }
+      - focus-metavariable: $E
+
+  - id: slopcop-pointless-rethrow-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: try/catch that only rethrows. Delete the try/catch.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($T $E) { throw; }
+                  - pattern: |
+                      try { ... } catch ($T $E) { throw; } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($T) { throw; }
+                  - pattern: |
+                      try { ... } catch ($T) { throw; } finally { ... }
+              - focus-metavariable: $T
+          - pattern: |
+              try { ... } catch { throw; }
+          - pattern: |
+              try { ... } catch { throw; } finally { ... }
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($T $E) { throw $E; }
+                  - pattern: |
+                      try { ... } catch ($T $E) { throw $E; } finally { ... }
+              - focus-metavariable: $E
+
+  - id: slopcop-pointless-rethrow-scala
+    languages: [scala]
+    severity: WARNING
+    message: try/catch that only rethrows. Delete the try/catch.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try { ... } catch { case $E: $T => throw $E }
+          - pattern: |
+              try { ... } catch { case $E: $T => throw $E } finally { ... }
+      - focus-metavariable: $E
+
+  - id: slopcop-broad-except-java
+    languages: [java]
     severity: WARNING
     message: Catching everything hides the bug you have not met yet.
-    pattern-either:
-      - pattern: |
-          try { ... } catch (Exception $E) { ... }
-      - pattern: |
-          try { ... } catch (Throwable $E) { ... }
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... }
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (Throwable $E) { ... }
+                  - pattern: |
+                      try { ... } catch (Throwable $E) { ... } finally { ... }
+              - focus-metavariable: $E
 
-  - id: slopcop-singleton
-    languages: [java, kotlin, csharp, scala, php, swift]
+  - id: slopcop-broad-except-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($E: Exception) { ... }
+                  - pattern: |
+                      try { ... } catch ($E: Exception) { ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch ($E: Throwable) { ... }
+                  - pattern: |
+                      try { ... } catch ($E: Throwable) { ... } finally { ... }
+              - focus-metavariable: $E
+
+  # A bare catch is the broadest there is.
+  - id: slopcop-broad-except-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... }
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... } finally { ... }
+              - focus-metavariable: $E
+          - pattern: |
+              try { ... } catch (Exception) { ... }
+          - pattern: |
+              try { ... } catch (Exception) { ... } finally { ... }
+          - pattern: |
+              try { ... } catch { ... }
+          - pattern: |
+              try { ... } catch { ... } finally { ... }
+
+  - id: slopcop-broad-except-scala
+    languages: [scala]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch { case $E: Exception => ... }
+                  - pattern: |
+                      try { ... } catch { case $E: Exception => ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch { case $E: Throwable => ... }
+                  - pattern: |
+                      try { ... } catch { case $E: Throwable => ... } finally { ... }
+              - focus-metavariable: $E
+
+  - id: slopcop-broad-except-ruby
+    languages: [ruby]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              begin
+                ...
+              rescue Exception
+                ...
+              end
+          - pattern: |
+              begin
+                ...
+              rescue Exception
+                ...
+              ensure
+                ...
+              end
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      begin
+                        ...
+                      rescue Exception => $E
+                        ...
+                      end
+                  - pattern: |
+                      begin
+                        ...
+                      rescue Exception => $E
+                        ...
+                      ensure
+                        ...
+                      end
+              - focus-metavariable: $E
+
+  - id: slopcop-broad-except-php
+    languages: [php]
+    severity: WARNING
+    message: Catching everything hides the bug you have not met yet.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... }
+                  - pattern: |
+                      try { ... } catch (Exception $E) { ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (\Exception $E) { ... }
+                  - pattern: |
+                      try { ... } catch (\Exception $E) { ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (Throwable $E) { ... }
+                  - pattern: |
+                      try { ... } catch (Throwable $E) { ... } finally { ... }
+              - focus-metavariable: $E
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      try { ... } catch (\Throwable $E) { ... }
+                  - pattern: |
+                      try { ... } catch (\Throwable $E) { ... } finally { ... }
+              - focus-metavariable: $E
+
+  - id: slopcop-singleton-java
+    languages: [java]
     severity: WARNING
     message: Singleton ceremony. Export the value.
-    pattern-either:
-      - pattern: public static $T getInstance(...) { ... }
-      - pattern: static $T sharedInstance(...) { ... }
+    patterns:
+      - pattern: |
+          public static $T getInstance(...) { ... }
 
-  - id: slopcop-sleep-to-fix-race
-    languages: [java, kotlin, csharp, scala, php, ruby, swift, cpp, c]
+  - id: slopcop-singleton-kotlin
+    languages: [kotlin]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              fun getInstance(...): $T { ... }
+          - pattern: |
+              fun getInstance(...): $T = $V
+          - pattern: |
+              fun getInstance(...) = $V
+
+  - id: slopcop-singleton-csharp
+    languages: [csharp]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              public static $T $NAME(...) { ... }
+          - pattern: |
+              public static $T $NAME(...) => $V;
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^(?i)getinstance$
+
+  - id: slopcop-singleton-scala
+    languages: [scala]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def getInstance(...): $T = $V
+          - pattern: |
+              def getInstance(...) = $V
+
+  - id: slopcop-singleton-swift
+    languages: [swift]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              static func sharedInstance(...) -> $T { ... }
+          - pattern: |
+              class func sharedInstance(...) -> $T { ... }
+
+  - id: slopcop-singleton-php
+    languages: [php]
+    severity: WARNING
+    message: Singleton ceremony. Export the value.
+    patterns:
+      - pattern: |
+          public static function getInstance(...) { ... }
+
+  - id: slopcop-sleep-to-fix-race-java
+    languages: [java]
     severity: ERROR
     message: Sleep used as synchronisation. Wait on the condition instead.
-    pattern-either:
+    patterns:
       - pattern: Thread.sleep(...)
+
+  - id: slopcop-sleep-to-fix-race-kotlin
+    languages: [kotlin]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern: Thread.sleep(...)
+
+  - id: slopcop-sleep-to-fix-race-csharp
+    languages: [csharp]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
       - pattern: Thread.Sleep(...)
-      - pattern: usleep(...)
+
+  - id: slopcop-sleep-to-fix-race-scala
+    languages: [scala]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern: Thread.sleep(...)
+
+  - id: slopcop-sleep-to-fix-race-swift
+    languages: [swift]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern-either:
+          - pattern: Thread.sleep(...)
+          - pattern: sleep(...)
+          - pattern: usleep(...)
+
+  - id: slopcop-sleep-to-fix-race-ruby
+    languages: [ruby]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
       - pattern: sleep(...)
+
+  - id: slopcop-sleep-to-fix-race-php
+    languages: [php]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern-either:
+          - pattern: sleep(...)
+          - pattern: usleep(...)
+
+  - id: slopcop-sleep-to-fix-race-cpp
+    languages: [cpp]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern-either:
+          - pattern: std::this_thread::sleep_for(...)
+          - pattern: usleep(...)
+          - pattern: sleep(...)
+
+  - id: slopcop-sleep-to-fix-race-c
+    languages: [c]
+    severity: ERROR
+    message: Sleep used as synchronisation. Wait on the condition instead.
+    patterns:
+      - pattern-either:
+          - pattern: usleep(...)
+          - pattern: sleep(...)

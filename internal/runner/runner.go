@@ -14,6 +14,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -136,9 +137,7 @@ func Scan(ctx context.Context, o Options) (*Outcome, error) {
 	out.Findings = merge(native.Findings, ext)
 	if ext != nil {
 		out.Adapters = ext.Statuses
-		for _, err := range ext.Errors {
-			out.Notes = append(out.Notes, "adapter failed: "+err.Error())
-		}
+		out.Notes = append(out.Notes, adapterNotes(ext.Errors)...)
 	}
 	if hits, misses := store.Stats(); hits > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("cache: %d hit, %d miss", hits, misses))
@@ -188,9 +187,7 @@ func Review(ctx context.Context, o Options) (*Outcome, error) {
 			Findings: restrictToAdded(ext.Findings, o.Diff),
 			Coverage: ext.Coverage,
 		})
-		for _, err := range ext.Errors {
-			out.Notes = append(out.Notes, "adapter failed: "+err.Error())
-		}
+		out.Notes = append(out.Notes, adapterNotes(ext.Errors)...)
 	}
 
 	finding.Sort(found)
@@ -222,6 +219,21 @@ func (o *Options) salt() uint64 {
 	parts := append([]string{version.Version}, ids...)
 	parts = append(parts, fmt.Sprint(o.Cfg.File))
 	return cache.Salt(parts...)
+}
+
+// adapterNotes says what the linters could not answer for. A linter that read
+// most files and choked on some has not failed, and saying it had would send
+// somebody looking for a broken install.
+func adapterNotes(errs []error) []string {
+	notes := make([]string, 0, len(errs))
+	for _, err := range errs {
+		prefix := "adapter failed: "
+		if errors.As(err, new(*adapters.Unread)) {
+			prefix = "adapter incomplete: "
+		}
+		notes = append(notes, prefix+err.Error())
+	}
+	return notes
 }
 
 // merge drops a native finding when an adapter that read the same file with a
@@ -265,8 +277,9 @@ func merge(native []finding.Finding, ext *adapters.Results) []finding.Finding {
 	return deduped
 }
 
-// restrictToAdded keeps only the adapter findings that land on a line this
-// change added.
+// restrictToAdded keeps the adapter findings that are about this change: the
+// ones on a line it added, and, for the few rules a change can trip on a line
+// it never touched, the ones anywhere in a file it edited.
 func restrictToAdded(found []finding.Finding, files []diff.File) []finding.Finding {
 	added := map[string]map[int]bool{}
 	for _, f := range files {
@@ -278,7 +291,11 @@ func restrictToAdded(found []finding.Finding, files []diff.File) []finding.Findi
 	}
 	var out []finding.Finding
 	for _, f := range found {
-		if lines, ok := added[f.Path]; ok && lines[f.Line] {
+		lines, edited := added[f.Path]
+		if !edited {
+			continue
+		}
+		if lines[f.Line] || rules.ScopeOf(f.RuleID) == rules.ScopeFile {
 			out = append(out, f)
 		}
 	}

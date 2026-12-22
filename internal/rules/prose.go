@@ -18,8 +18,11 @@ import (
 // ever saved.
 var proseRules = []*Rule{
 	{
-		ID:       "prose/binary-contrast",
-		Severity: finding.Error,
+		ID: "prose/binary-contrast",
+		// One contrast is how an engineer corrects a wrong assumption. It is
+		// the third in a page that reads as a tell, and density/prose-tells is
+		// the rule that counts.
+		Severity: finding.Info,
 		Target:   Prose,
 		Message:  `Binary contrast ("It's not X, it's Y"). State the thing directly.`,
 		Lits:     []string{"not"},
@@ -90,8 +93,11 @@ var proseRules = []*Rule{
 		Misses:   []string{"Not supported. See the compatibility table."},
 	},
 	{
-		ID:       "prose/importance-inflation",
-		Severity: finding.Error,
+		ID: "prose/importance-inflation",
+		// "robust" and "comprehensive" have literal technical uses, and no
+		// word list identifies a text from one hit. The rate is judged by
+		// density/prose-tells.
+		Severity: finding.Info,
 		Target:   Prose,
 		Message:  "Importance inflation. Cut the adjective or replace it with a measurement.",
 		Lits: []string{
@@ -131,8 +137,10 @@ var proseRules = []*Rule{
 		Misses: []string{"The benchmark in bench_test.go shows a 3x improvement."},
 	},
 	{
-		ID:       "prose/fake-strong-verbs",
-		Severity: finding.Error,
+		ID: "prose/fake-strong-verbs",
+		// As with importance-inflation: weak evidence per hit, judged as a
+		// rate by density/prose-tells.
+		Severity: finding.Info,
 		Target:   Prose,
 		Message:  "Inflated verb. Use the plain one.",
 		Lits: []string{
@@ -158,8 +166,10 @@ var proseRules = []*Rule{
 		},
 	},
 	{
-		ID:       "prose/connector-slop",
-		Severity: finding.Warn,
+		ID: "prose/connector-slop",
+		// A transition word on its own is a documented non-indicator. It
+		// counts toward density/prose-tells and is otherwise a style note.
+		Severity: finding.Info,
 		Target:   Prose,
 		Message:  "Essay connector. Start the sentence with its content.",
 		Lits: []string{
@@ -256,8 +266,10 @@ var proseRules = []*Rule{
 		Misses:  []string{"Because the socket is non-blocking, ..."},
 	},
 	{
-		ID:       "prose/em-dash-pileup",
-		Severity: finding.Warn,
+		ID: "prose/em-dash-pileup",
+		// Models were tuned away from the em dash during 2026, so what this
+		// still finds is more often a person's habit than a machine's.
+		Severity: finding.Info,
 		Target:   Prose,
 		Message:  "Three or more em dashes in one line. Use commas or full stops.",
 		Lits:     []string{"—"},

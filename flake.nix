@@ -105,7 +105,7 @@
               echo "slopcop: installing eslint and its plugins into $SLOPCOP_TOOLCHAIN"
               mkdir -p "$SLOPCOP_TOOLCHAIN/share/slopcop"
               npm install --silent --prefix "$SLOPCOP_TOOLCHAIN" \
-                eslint@9 eslint-plugin-sonarjs@3 eslint-plugin-unicorn@56 typescript-eslint@8 typescript@5 \
+                eslint@10 eslint-plugin-sonarjs@4 eslint-plugin-unicorn@81 typescript-eslint@8 typescript@5 \
                 || echo "slopcop: eslint install failed; the eslint adapter will be skipped"
               ln -sf "$SLOPCOP_TOOLCHAIN/node_modules/.bin/eslint" "$SLOPCOP_TOOLCHAIN/bin/eslint" 2>/dev/null || true
             fi

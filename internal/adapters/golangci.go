@@ -75,6 +75,13 @@ var golangciInterest = Interest{
 	"nilerr":       {ID: "code/swallowed-error", Severity: finding.Error, Message: "Error checked, then nil returned. The caller will never know."},
 	"wastedassign": {ID: "code/dead-assignment", Severity: finding.Warn, Message: "Value assigned and never read."},
 	"ineffassign":  {ID: "code/dead-assignment", Severity: finding.Warn, Message: "Value assigned and never read."},
+
+	"gocritic/dupBranchBody": {ID: "shape/duplicate-block", Severity: finding.Warn, Message: "Two branches with the same body. Combine them."},
+	"gocritic/dupSubExpr":    {ID: "structure/duplicate-condition", Severity: finding.Warn, Message: "The same expression on both sides of an operator. One side is a mistake."},
+	"gocritic/unlambda":      {ID: "structure/passthrough-wrapper", Severity: finding.Info, Message: "Function literal that only forwards. Pass the function."},
+
+	"nolintlint/specific":    {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "//nolint that names no linter silences all of them. Name the one it is for."},
+	"nolintlint/explanation": {ID: "artifact/lint-suppressed-silently", Severity: finding.Warn, Message: "Linter silenced with no reason. Say why on the same line."},
 }
 
 // gocriticSlop and reviveSlop narrow the two general-purpose linters down to the
@@ -124,6 +131,9 @@ type golangciIssue struct {
 
 type golangciReport struct {
 	Issues []golangciIssue `json:"Issues"`
+	Report struct {
+		Error string `json:"Error"`
+	} `json:"Report"`
 }
 
 func (g *GolangCI) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
@@ -164,6 +174,9 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 	if err := decodeFirstJSON(out, &report); err != nil {
 		return nil, err
 	}
+	if report.Report.Error != "" {
+		return nil, fmt.Errorf("golangci-lint reported an error: %s", clip(report.Report.Error))
+	}
 
 	// Code that does not compile here gets no answer from the other linters,
 	// and "no findings" would be a lie about a module nobody could read.
@@ -188,7 +201,8 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 		if !wanted[path] {
 			continue
 		}
-		text, ok := narrow(issue.FromLinter, issue.Text)
+		linter := interestKey(issue.FromLinter, issue.Text)
+		text, ok := narrow(linter, issue.Text)
 		if !ok {
 			continue
 		}
@@ -196,7 +210,7 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 		if len(issue.SourceLines) > 0 {
 			snippet = strings.TrimSpace(issue.SourceLines[0])
 		}
-		f, ok := emit(golangciInterest, r.Cfg, g.Name(), issue.FromLinter,
+		f, ok := emit(golangciInterest, r.Cfg, g.Name(), linter,
 			path, issue.Pos.Line, issue.Pos.Column, text, snippet)
 		if ok {
 			found = append(found, f)
@@ -214,8 +228,10 @@ func (g *GolangCI) run(ctx context.Context, bin, dir string, config []byte, flag
 	}
 	defer cleanup()
 
+	// With the issues status forced to zero, any other status is a run that
+	// did not finish: a bad flag, a timeout, a linter that could not load.
 	args := append([]string{"run", "--config", cfgPath, "--issues-exit-code", "0"}, flags...)
-	return output(ctx, dir, bin, append(args, "./...")...)
+	return invoke(ctx, invocation{Dir: dir, Bin: bin, Args: append(args, "./...")})
 }
 
 // narrow filters the two general-purpose linters down to their slop checks and
@@ -243,6 +259,36 @@ func narrow(linter, text string) (string, bool) {
 		return strings.TrimSpace(rest), true
 	}
 	return msg, true
+}
+
+// interestKey picks the interest entry an issue is looked up under. A linter is
+// one entry unless one of its checks answers a different question from the
+// rest, and then that check has an entry of its own, as "linter/check".
+func interestKey(linter, text string) string {
+	if linter == "nolintlint" {
+		return nolintCheck(text)
+	}
+	if check, _, found := strings.Cut(text, ":"); found {
+		key := linter + "/" + strings.TrimSpace(check)
+		if _, own := golangciInterest[key]; own {
+			return key
+		}
+	}
+	return linter
+}
+
+// nolintCheck names which of nolintlint's complaints this is, as a key into the
+// interest list. It makes several, tells them apart only in prose, and two of
+// them are SlopCop's business: a directive that names no linter, and one that
+// gives no reason. The rest are about spacing.
+func nolintCheck(text string) string {
+	switch {
+	case strings.Contains(text, "should mention specific linter"):
+		return "nolintlint/specific"
+	case strings.Contains(text, "should provide explanation"):
+		return "nolintlint/explanation"
+	}
+	return "nolintlint"
 }
 
 func looksLikeJSON(b []byte) bool { return len(trimToJSON(b)) > 0 }

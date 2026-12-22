@@ -1,0 +1,4 @@
+# What a repository might set for its own linting. None of it may reach the
+# adapter: wide() below has to be reported, and the unwrap in a test must not be.
+too-many-arguments-threshold = 20
+allow-unwrap-in-tests = false

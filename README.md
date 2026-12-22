@@ -193,8 +193,10 @@ configuration and plugins SlopCop needs:
 ```
 
 Installing `eslint` yourself is not enough, because SlopCop brings its own rules
-and plugins. `golangci-lint` needs Go on the runner, and it lints every module a
-change touches, wherever its `go.mod` is. Windows runners are not supported.
+and plugins. They need Node 22.13 or newer on the runner, and the install stops
+with that message on an older one. `golangci-lint` needs Go on the runner, and it
+lints every module a change touches, wherever its `go.mod` is. Windows runners
+are not supported.
 
 `@v1` moves with each release. To pin a build, pin both halves:
 
@@ -325,10 +327,16 @@ disable:
 
 # Change a rule's severity rather than switching it off.
 severity:
-  prose/em-dash-pileup: info
+  prose/hedging: info
 
 ignore: ["docs/vendor/**"]
 failOn: error            # error, warn, info or never
+
+# What the contribution policy says about declaring AI assistance: required,
+# allowed or forbidden. Forbidden makes an attribution an error. Required or
+# allowed accepts a Co-Authored-By or Assisted-by trailer and notes a tool's
+# own footer. Left out, a trailer is a note and a footer is a warning.
+aiDisclosure: required
 maxAddedLines: 1000
 
 # A different policy for part of the tree. Later entries win.

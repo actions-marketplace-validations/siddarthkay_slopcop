@@ -30,8 +30,15 @@ linters:
     - nilerr      # returning nil after checking err != nil
     - wastedassign
     - ineffassign
+    - nolintlint  # a //nolint that names no linter, or gives no reason
 
 linters-settings:
+  nolintlint:
+    require-specific: true
+    require-explanation: true
+    # Whether a directive is unused depends on what would have fired without
+    # it, and this file's limits and exclusions are not the repository's.
+    allow-unused: true
   gocognit:
     min-complexity: 25
   gocyclo:
@@ -86,6 +93,8 @@ issues:
   max-issues-per-linter: 0
   max-same-issues: 0
   exclude-use-default: false
+  # Anchored to a whole path segment. A bare "vendor" is a regex, and it also
+  # matches vendor-tools/ and internal/vendors.
   exclude-dirs:
-    - vendor
-    - third_party
+    - (^|/)vendor($|/)
+    - (^|/)third_party($|/)

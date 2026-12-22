@@ -1,0 +1,24 @@
+# The thresholds SlopCop judges Rust with. Clippy is pointed here through
+# CLIPPY_CONF_DIR, so the repository's own clippy.toml cannot move them: a
+# repo that has raised a limit for its own linting has not thereby decided that
+# a nine-parameter function is fine.
+#
+# The numbers are the ones the Go configuration uses, so one policy reads the
+# same in every language.
+
+# eslint: max-depth 5. Clippy counts the function body as a level too, so the
+# sixth nested block is the seventh here. This lint is off until a threshold is
+# set, and the key is the newest in this file: a clippy older than 1.72 stops at
+# a key it does not know.
+excessive-nesting-threshold = 6
+
+# funlen: lines 80
+too-many-lines-threshold = 80
+
+# revive: argument-limit 6. Clippy reports a function with more than this many.
+too-many-arguments-threshold = 6
+
+# The panic lints are about library code, where an error should be returned. A
+# test that unwraps is asserting, and failing the test is the point.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

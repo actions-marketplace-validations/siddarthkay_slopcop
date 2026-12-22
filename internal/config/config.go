@@ -43,6 +43,12 @@ type File struct {
 	MaxAddedLines   int `yaml:"maxAddedLines" json:"maxAddedLines"`
 	MaxChangedFiles int `yaml:"maxChangedFiles" json:"maxChangedFiles"`
 
+	// AIDisclosure is what the repository's contribution policy says about
+	// declaring AI assistance: required, allowed or forbidden. It decides how
+	// an attribution is reported. Unset means nobody has said, and then a
+	// declared trailer is a note and a leftover tool signature a warning.
+	AIDisclosure string `yaml:"aiDisclosure" json:"aiDisclosure"`
+
 	// Comment posts the summary comment on a pull request.
 	Comment *bool `yaml:"comment" json:"comment"`
 	// Scan includes this repository in whole-repo scans and the standing issue.
@@ -218,6 +224,41 @@ func Parse(data []byte, name string) (*Resolved, error) {
 	return Resolve(f)
 }
 
+// The rules an AI policy speaks to. A trailer is a declaration somebody made on
+// purpose; a signature is what a tool stamped on its output.
+const aiTrailerRule = "artifact/ai-disclosure"
+
+var aiSignatureRules = []string{"artifact/ai-attribution", "pr/ai-attribution"}
+
+// applyAIDisclosure turns the repository's stated policy into severities.
+// Where declaring assistance is required or allowed, a trailer is what was
+// asked for and a tool's own footer is a clumsy way of doing the same thing.
+// Where it is forbidden, both are violations. A severity the config sets for
+// one of these rules by name still wins: it is the more specific instruction.
+func (r *Resolved) applyAIDisclosure(policy string) error {
+	var trailer, signature finding.Severity
+	switch strings.ToLower(strings.TrimSpace(policy)) {
+	case "":
+		return nil
+	case "required", "allowed":
+		trailer, signature = finding.Off, finding.Info
+	case "forbidden":
+		trailer, signature = finding.Error, finding.Error
+	default:
+		return fmt.Errorf("aiDisclosure: %q is not required, allowed or forbidden", policy)
+	}
+	set := func(rule string, sev finding.Severity) {
+		if _, chosen := r.severity[rule]; !chosen {
+			r.severity[rule] = sev
+		}
+	}
+	set(aiTrailerRule, trailer)
+	for _, rule := range aiSignatureRules {
+		set(rule, signature)
+	}
+	return nil
+}
+
 // MustResolve panics on an invalid config. Only for defaults and tests.
 func MustResolve(f File) *Resolved {
 	r, err := Resolve(f)
@@ -272,6 +313,9 @@ func Resolve(f File) (*Resolved, error) {
 		return nil, err
 	}
 	if r.AdapterRules, err = parseSeverities(f.Adapters.Rules); err != nil {
+		return nil, err
+	}
+	if err := r.applyAIDisclosure(f.AIDisclosure); err != nil {
 		return nil, err
 	}
 

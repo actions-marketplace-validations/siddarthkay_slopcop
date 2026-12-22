@@ -27,12 +27,12 @@ export default [
       unicorn,
       "@typescript-eslint": tseslint.plugin,
     },
-    linterOptions: { reportUnusedDisableDirectives: false },
+    linterOptions: { reportUnusedDisableDirectives: "warn" },
     rules: {
       // Shape.
       complexity: ["warn", 20],
       "max-depth": ["warn", 5],
-      "max-params": ["warn", 5],
+      "max-params": ["warn", 6],
       "max-lines-per-function": ["warn", { max: 80, skipComments: true, skipBlankLines: true }],
       "max-nested-callbacks": ["warn", 4],
 
@@ -48,6 +48,10 @@ export default [
 
       // Errors thrown away.
       "no-empty": ["warn", { allowEmptyCatch: false }],
+      // no-empty reports every empty block in the same words. This marks the
+      // ones that are the body of a catch, so the adapter can tell an error
+      // thrown away from an if with nothing in it. It is never reported itself.
+      "no-restricted-syntax": ["warn", "CatchClause > BlockStatement[body.length=0]"],
       "no-empty-function": ["warn", { allow: ["arrowFunctions"] }],
       "no-useless-catch": "warn",
 
@@ -73,6 +77,10 @@ export default [
       "sonarjs/no-inverted-boolean-check": "warn",
       "sonarjs/no-identical-conditions": "error",
       "sonarjs/no-all-duplicated-branches": "error",
+
+      // A disable comment that names no rule hides every finding above from
+      // then on, including the ones nobody has thought of yet.
+      "unicorn/no-abusive-eslint-disable": "warn",
 
       "unicorn/no-useless-undefined": "warn",
       "unicorn/prefer-ternary": "off",

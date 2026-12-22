@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 	"github.com/siddarthkay/slopcop/internal/lang"
@@ -17,8 +18,9 @@ import (
 // the problem.
 var densityRules = []*FileRule{
 	{
-		ID:       "density/em-dash",
-		Severity: finding.Warn,
+		ID: "density/em-dash",
+		// Informational for the same reason as prose/em-dash-pileup.
+		Severity: finding.Info,
 		Message:  "Em dash on nearly every line. Rewrite with full stops.",
 		Fn: func(f *source.File) int {
 			text, words := proseOf(f)
@@ -31,6 +33,12 @@ var densityRules = []*FileRule{
 			}
 			return anchor(f, func(l source.Line) bool { return bytes.Contains(l.Raw, []byte("—")) })
 		},
+	},
+	{
+		ID:       "density/prose-tells",
+		Severity: finding.Warn,
+		Message:  "Marketing vocabulary and essay constructions keep recurring. Rewrite it plainly.",
+		Fn:       proseTells,
 	},
 	{
 		ID:       "density/bold-scatter",
@@ -83,9 +91,10 @@ var densityRules = []*FileRule{
 			if f.Lang.Kind != lang.KindCode {
 				return 0
 			}
-			var comments, code int
+			comments, first := commentary(f)
+			code := 0
 			for _, l := range f.Lines {
-				if l.IsComment() && len(l.Comment) > 0 {
+				if l.Kind == source.KindTrailing && len(l.Comment) > 0 {
 					comments++
 				}
 				if l.HasCode() {
@@ -95,7 +104,7 @@ var densityRules = []*FileRule{
 			if comments+code < 25 || comments*100 <= 45*(comments+code) {
 				return 0
 			}
-			return anchor(f, func(l source.Line) bool { return l.Kind == source.KindComment })
+			return first
 		},
 	},
 	{
@@ -151,7 +160,7 @@ var shapeRules = []*FileRule{
 		ID:           "shape/deep-nesting",
 		Severity:     finding.Warn,
 		Message:      "Nested six levels deep. Return early or extract a function.",
-		SupersededBy: []string{"golangci-lint", "ruff", "eslint"},
+		SupersededBy: []string{"golangci-lint", "ruff", "eslint", "clippy"},
 		Fn: func(f *source.File) int {
 			if f.Lang.Kind != lang.KindCode {
 				return 0
@@ -296,6 +305,175 @@ func proseOf(f *source.File) ([]byte, int) {
 		buf.WriteByte('\n')
 	}
 	return buf.Bytes(), len(bytes.Fields(buf.Bytes()))
+}
+
+// A comment this long is one developers keep. In the one survey that asked,
+// they deleted most comments of two words and none of thirty.
+const keptCommentWords = 30
+
+// Above this share of its words found in the code below, a comment is
+// repeating that code. The figure is from a study of comments on methods and
+// has not been checked against comments inside them.
+const restatingShare = 0.5
+
+var (
+	// docMarker opens a comment written for a documentation tool.
+	docMarker = regexp.MustCompile(`^\s*(?:/\*\*|///|//!|/\*!)`)
+	// publicDecl starts a declaration that other code can see.
+	publicDecl = regexp.MustCompile(`^\s*(?:export\b|public\b|protected\b|pub\b|open\b|package\s|func\s+(?:\([^)]*\)\s*)?[A-Z]|(?:type|var|const)\s+[A-Z])`)
+	// goExported starts an exported field, method or grouped declaration.
+	goExported = regexp.MustCompile(`^\s*[A-Z]\w*\b`)
+)
+
+// commentary counts the comment lines the density rules hold against a file,
+// and gives the first of them.
+//
+// A raw count treats every comment line alike, and the evidence says they are
+// not alike. A licence header is not commentary. Thirty words of explanation
+// are what a reviewer wants more of, and so is the documentation of a public
+// name. What is left is the short remark, and any comment at all that mostly
+// repeats the line under it, which is what a model adds when it narrates.
+func commentary(f *source.File) (count, first int) {
+	for i := 0; i < len(f.Lines); i++ {
+		if f.Lines[i].Kind != source.KindComment {
+			continue
+		}
+		end := i
+		for end+1 < len(f.Lines) && f.Lines[end+1].Kind == source.KindComment && f.Lines[end+1].Num == f.Lines[end].Num+1 {
+			end++
+		}
+		block := f.Lines[i : end+1]
+		var next []byte
+		if end+1 < len(f.Lines) && f.Lines[end+1].Num == f.Lines[end].Num+1 {
+			next = f.Lines[end+1].Code
+		}
+		if isCommentary(f, block, next) {
+			for _, l := range block {
+				if len(l.Comment) == 0 {
+					continue
+				}
+				count++
+				if first == 0 {
+					first = l.Num
+				}
+			}
+		}
+		i = end
+	}
+	return count, first
+}
+
+func isCommentary(f *source.File, block []source.Line, next []byte) bool {
+	var text bytes.Buffer
+	for _, l := range block {
+		text.Write(l.Comment)
+		text.WriteByte(' ')
+	}
+	if requiredComment.Match(text.Bytes()) {
+		return false
+	}
+	words := commentWord.FindAll(bytes.ToLower(text.Bytes()), -1)
+	if len(words) >= keptCommentWords {
+		return false
+	}
+	if restates(words, next) {
+		return true
+	}
+	documents := docMarker.Match(block[0].Raw) || publicDecl.Match(next) ||
+		(f.Lang.Name == "go" && goExported.Match(next))
+	return !documents
+}
+
+// restates reports whether most of what a comment says is already in the names
+// on the line below it.
+func restates(words [][]byte, next []byte) bool {
+	names := map[string]bool{}
+	for _, w := range source.IdentifierWords(next, nil) {
+		names[w] = true
+		names[singular(w)] = true
+	}
+	said, repeated := 0, 0
+	for _, w := range words {
+		s := string(w)
+		if stopWords[s] {
+			continue
+		}
+		said++
+		if names[s] || names[singular(s)] {
+			repeated++
+		}
+	}
+	return said > 0 && float64(repeated) > restatingShare*float64(said)
+}
+
+// proseTellIDs are the line rules that are weak evidence one hit at a time and
+// are therefore reported as information, then judged here as a rate. They are
+// vocabulary with honest technical uses and constructions people also write.
+var proseTellIDs = []string{
+	"prose/importance-inflation",
+	"prose/fake-strong-verbs",
+	"prose/binary-contrast",
+	"prose/negative-listing",
+	"prose/not-only-but-also",
+	"prose/connector-slop",
+}
+
+// proseTellRules finds those rules in the prose set. It reads the slice and not
+// the registry, which is built from this file's rules and cannot be asked for
+// them while they are being declared.
+var proseTellRules = sync.OnceValue(func() []*Rule {
+	var tells []*Rule
+	for _, id := range proseTellIDs {
+		for _, rule := range proseRules {
+			if rule.ID == id {
+				tells = append(tells, rule)
+			}
+		}
+	}
+	return tells
+})
+
+// The two limits a text has to pass before its tells are reported. Nobody has
+// published thresholds for engineering prose, so these are a judgement: three
+// uses of one tell, or two of one and two of others, in a text short enough
+// that they amount to one in every hundred words.
+const (
+	minTellWeight     = 5
+	minTellsPer1000Wd = 10.0
+)
+
+// proseTells weighs the tells in a file against its length. The nth use of the
+// same tell counts n times, so one binary contrast costs 1 and three cost 6:
+// repetition is what separates a habit of the text from a turn of phrase.
+func proseTells(f *source.File) int {
+	tells := proseTellRules()
+	counts := make([]int, len(tells))
+	words, first := 0, 0
+	for _, l := range f.Lines {
+		if l.Kind == source.KindFenced || len(l.Comment) == 0 {
+			continue
+		}
+		words += len(bytes.Fields(l.Comment))
+		for i, rule := range tells {
+			if rule.re == nil {
+				continue
+			}
+			n := len(rule.re.FindAll(rule.TextFor(l), -1))
+			if n > 0 && first == 0 {
+				first = l.Num
+			}
+			counts[i] += n
+		}
+	}
+
+	weight := 0
+	for _, n := range counts {
+		weight += n * (n + 1) / 2
+	}
+	if weight < minTellWeight || float64(weight)/float64(words)*1000 < minTellsPer1000Wd {
+		return 0
+	}
+	return first
 }
 
 func per100(n, words int) float64 {

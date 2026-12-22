@@ -61,16 +61,19 @@ var prRules = []*PRRule{
 		Hits:     []string{"Let me know if you have any questions!"},
 	},
 	{
-		ID:       "pr/ai-attribution",
-		Severity: finding.Error,
+		ID: "pr/ai-attribution",
+		// The footer a tool appends, as against a trailer somebody wrote. A
+		// warning until aiDisclosure says what this repository's policy is.
+		Severity: finding.Warn,
 		Message:  "AI attribution in the description. Review the diff and take ownership of it.",
-		Pattern:  `(?i)(?:generated (?:with|by)\s*\[?(?:claude|chatgpt|copilot|cursor|gemini|codex)|co-authored-by:\s*(?:claude|chatgpt|copilot)|🤖\s*generated)`,
+		Pattern:  `(?i)(?:generated (?:with|by)\s*\[?(?:claude|chatgpt|copilot|cursor|gemini|codex)|🤖\s*generated)`,
 		Hits:     []string{"🤖 Generated with Claude Code"},
+		Misses:   []string{"Co-Authored-By: Claude <noreply@anthropic.com>"},
 	},
 	{
 		ID:       "pr/uncapped-list",
 		Severity: finding.Warn,
-		Message:  "More than 8 bullets. Cap the list or split the change.",
+		Message:  "More bullets than a change this size needs. Cap the list or split the change.",
 		Fn: func(p *PR) bool {
 			n := 0
 			for _, line := range strings.Split(p.Body, "\n") {
@@ -78,14 +81,14 @@ var prRules = []*PRRule{
 					n++
 				}
 			}
-			return n > 8
+			return n > bulletCap(p)
 		},
 	},
 	{
 		ID:       "pr/wall-of-text",
 		Severity: finding.Warn,
-		Message:  "Description over 400 words. Cut it to the change and the reason.",
-		Fn:       func(p *PR) bool { return len(strings.Fields(p.Body)) > 400 },
+		Message:  "Description too long for a change this size. Cut it to the change and the reason.",
+		Fn:       func(p *PR) bool { return len(strings.Fields(p.Body)) > wordCap(p) },
 	},
 	{
 		ID:       "pr/vague-title",
@@ -132,6 +135,22 @@ var prRules = []*PRRule{
 		},
 	},
 }
+
+// What a description may run to before it is reported. A large change has more
+// to explain, the problem, the reason, what it leaves undone and what was
+// measured, so the caps start where they always were and grow with the lines
+// added. Nobody has published a threshold for either, and the rates are a
+// judgement: a thousand-line change may take nine hundred words and eighteen
+// bullets.
+const (
+	baseWords          = 400
+	baseBullets        = 8
+	addedLinesPerWord  = 2
+	addedLinesPerPoint = 100
+)
+
+func wordCap(p *PR) int   { return baseWords + p.Additions/addedLinesPerWord }
+func bulletCap(p *PR) int { return baseBullets + p.Additions/addedLinesPerPoint }
 
 var (
 	templateChrome = regexp.MustCompile(`^(?:#{1,6}\s|<!--|-->|- \[[ xX]\]|\||[-*]\s*$|_{3,}|-{3,})`)
