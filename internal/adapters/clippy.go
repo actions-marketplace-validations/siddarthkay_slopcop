@@ -3,11 +3,18 @@ package adapters
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 )
+
+//go:embed embed/clippy.toml
+var clippyConfig []byte
 
 // Clippy covers Rust. It is the most expensive adapter by a wide margin,
 // because getting an answer means compiling the crate, so it is the one most
@@ -97,16 +104,20 @@ type cargoMessage struct {
 }
 
 func (c *Clippy) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
-	args := []string{
-		"clippy", "--message-format=json", "--quiet", "--all-targets", "--",
-		"-A", "clippy::all", "-A", "warnings",
-	}
-	for _, lint := range clippyLints {
-		args = append(args, "-W", lint)
-	}
-
-	out, err := output(ctx, r.Root, r.Bin, args...)
+	confDir, cleanup, err := clippyConfDir()
 	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+
+	out, err := invoke(ctx, invocation{
+		Dir: r.Root, Bin: r.Bin, Args: clippyArgs(),
+		Env: []string{"CLIPPY_CONF_DIR=" + confDir},
+	})
+	if err != nil {
+		if said := firstCompileError(out); said != "" {
+			return nil, fmt.Errorf("the code does not compile here, so nothing was linted: %s", said)
+		}
 		return nil, err
 	}
 
@@ -156,6 +167,105 @@ func (c *Clippy) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 		found = append(found, f)
 	}
 	return found, nil
+}
+
+// clippyArgs asks for the lints in clippyLints and nothing else.
+//
+// Each one is forced. -W is not enough: an allow in the source outranks it, and
+// so does -A warnings wherever it sits on the command line, which is how this
+// adapter once reported nothing at all. --force-warn outranks both, and it is
+// also what brings back the lints clippy has on by default and -A clippy::all
+// has just switched off.
+func clippyArgs() []string {
+	args := []string{
+		"clippy", "--message-format=json", "--quiet", "--all-targets", "--",
+		// A crate that denies warnings turns any lint into a build failure,
+		// and a build that failed is a crate nothing was linted in.
+		"--cap-lints", "warn",
+		"-A", "clippy::all",
+	}
+	for _, lint := range clippyLints {
+		args = append(args, "--force-warn", lint)
+	}
+	return args
+}
+
+// clippyConfDir puts SlopCop's clippy.toml on disk and returns the directory to
+// point CLIPPY_CONF_DIR at.
+//
+// Cargo lints a crate again whenever that path changes or the file in it is
+// touched, so the directory is kept in the user's cache and written only when
+// its contents differ. A temporary directory is the fallback where there is no
+// cache to keep it in, at the cost of a full lint on every run.
+func clippyConfDir() (string, func(), error) {
+	if base, err := os.UserCacheDir(); err == nil {
+		dir := filepath.Join(base, "slopcop", "clippy")
+		if keepFile(dir, "clippy.toml", clippyConfig) == nil {
+			return dir, func() {}, nil
+		}
+	}
+	dir, err := os.MkdirTemp("", "slopcop-clippy-*")
+	if err != nil {
+		return "", func() {}, err
+	}
+	cleanup := func() { os.RemoveAll(dir) }
+	if err := os.WriteFile(filepath.Join(dir, "clippy.toml"), clippyConfig, 0o644); err != nil {
+		cleanup()
+		return "", func() {}, err
+	}
+	return dir, cleanup, nil
+}
+
+// keepFile makes a file hold the given content, leaving it alone when it
+// already does. The rename is so that two runs starting together cannot leave
+// a half-written config for clippy to read.
+func keepFile(dir, name string, content []byte) error {
+	path := filepath.Join(dir, name)
+	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, content) {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, name+".*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(content)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}
+
+// firstCompileError finds what rustc said when the build failed. Cargo's own
+// stderr only counts the errors.
+func firstCompileError(out []byte) string {
+	for _, line := range bytes.Split(out, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+		var msg cargoMessage
+		if err := json.Unmarshal(line, &msg); err != nil {
+			continue
+		}
+		if msg.Reason != "compiler-message" || msg.Message.Level != "error" {
+			continue
+		}
+		said := msg.Message.Message
+		if span := primarySpan(msg); span.FileName != "" {
+			said = fmt.Sprintf("%s:%d: %s", span.FileName, span.LineStart, said)
+		}
+		return clip(said)
+	}
+	return ""
 }
 
 type clippySpan struct {

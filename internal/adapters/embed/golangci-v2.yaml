@@ -12,6 +12,10 @@ run:
   timeout: 10m
   tests: true
   allow-parallel-runners: true
+  # The default measures an exclusion path from this file, which SlopCop writes
+  # to the temporary directory, so every pattern below would be matched against
+  # the checkout's own location on disk.
+  relative-path-mode: gomod
 
 linters:
   default: none
@@ -83,13 +87,12 @@ linters:
     # The standard presets. Without them errcheck reports every unchecked
     # fmt.Fprintf to a buffer, which is noise and is how a check gets ignored.
     presets:
-      - comments
-      - common-false-positives
-      - legacy
       - std-error-handling
+    # Anchored to a whole path segment. A bare "vendor" is a regex, and it also
+    # matches vendor-tools/ and internal/vendors.go.
     paths:
-      - vendor
-      - third_party
+      - (^|/)vendor/
+      - (^|/)third_party/
 
 issues:
   max-issues-per-linter: 0

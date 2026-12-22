@@ -115,6 +115,8 @@ type eslintFile struct {
 		Message  string `json:"message"`
 		Line     int    `json:"line"`
 		Column   int    `json:"column"`
+		// Fatal marks a file eslint could not parse, and so did not lint.
+		Fatal bool `json:"fatal"`
 	} `json:"messages"`
 }
 
@@ -132,7 +134,9 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 
 	args = append(args, r.Paths...)
 
-	out, err := output(ctx, r.Root, r.Bin, args...)
+	// eslint exits 1 when any rule set to "error" fires, which is a finding and
+	// not a failure. 2 is the status it keeps for not having linted at all.
+	out, err := invoke(ctx, invocation{Dir: r.Root, Bin: r.Bin, Args: args, FindingsExit: 1})
 	if err != nil {
 		return nil, err
 	}
@@ -143,9 +147,14 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 	}
 
 	var found []finding.Finding
+	var unread Unread
 	for _, file := range files {
 		path := relative(r.Root, file.FilePath)
 		for _, m := range file.Messages {
+			if m.Fatal {
+				unread.add(path, m.Message)
+				continue
+			}
 			if m.RuleID == "" {
 				continue // a parse error, not a finding
 			}
@@ -156,7 +165,7 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 			}
 		}
 	}
-	return found, nil
+	return found, unread.orNil()
 }
 
 func hasAnyConfig(root string) bool {

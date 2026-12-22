@@ -124,6 +124,9 @@ type golangciIssue struct {
 
 type golangciReport struct {
 	Issues []golangciIssue `json:"Issues"`
+	Report struct {
+		Error string `json:"Error"`
+	} `json:"Report"`
 }
 
 func (g *GolangCI) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
@@ -163,6 +166,9 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 	var report golangciReport
 	if err := decodeFirstJSON(out, &report); err != nil {
 		return nil, err
+	}
+	if report.Report.Error != "" {
+		return nil, fmt.Errorf("golangci-lint reported an error: %s", clip(report.Report.Error))
 	}
 
 	// Code that does not compile here gets no answer from the other linters,
@@ -214,8 +220,10 @@ func (g *GolangCI) run(ctx context.Context, bin, dir string, config []byte, flag
 	}
 	defer cleanup()
 
+	// With the issues status forced to zero, any other status is a run that
+	// did not finish: a bad flag, a timeout, a linter that could not load.
 	args := append([]string{"run", "--config", cfgPath, "--issues-exit-code", "0"}, flags...)
-	return output(ctx, dir, bin, append(args, "./...")...)
+	return invoke(ctx, invocation{Dir: dir, Bin: bin, Args: append(args, "./...")})
 }
 
 // narrow filters the two general-purpose linters down to their slop checks and

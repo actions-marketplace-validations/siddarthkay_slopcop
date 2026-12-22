@@ -122,6 +122,21 @@ jobs:
           SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop doctor --json \
             | jq -e '[.adapters[] | select(.path) | .name] | contains(["eslint", "golangci-lint", "ruff", "semgrep"])'
 
+      # Each adapter against the linter it wraps, at the pinned version, over
+      # files that have to be reported. A stand-in script cannot tell when a
+      # flag stops working or a rule stops loading, and an adapter that returns
+      # nothing looks exactly like clean code. The run also validates the
+      # semgrep pack, one fixture per language.
+      - name: Clippy is there to be asked
+        run: rustup component add clippy
+
+      - name: Every adapter gets an answer out of its linter
+        env:
+          SLOPCOP_REQUIRE_LINTERS: '1'
+        run: |
+          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" \
+            go test -count=1 -run 'Fixture|PackValidates' -v ./internal/adapters/
+
       # A preview: it reads the issues and writes nothing.
       - name: The inventory is built from that scan
         env:

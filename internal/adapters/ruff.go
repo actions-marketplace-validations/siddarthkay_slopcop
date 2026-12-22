@@ -43,6 +43,15 @@ var ruffSelect = strings.Join([]string{
 	"S110", // try/except/pass
 }, ",")
 
+// ruffThresholds are the limits the Go and JavaScript configurations use.
+// --isolated leaves ruff on its own defaults, and its default complexity limit
+// is half of theirs, so without these Python is held to a stricter standard
+// than the file next to it.
+var ruffThresholds = []string{
+	"lint.mccabe.max-complexity = 20", // gocyclo min-complexity, eslint complexity
+	"lint.pylint.max-statements = 50", // funlen statements
+}
+
 var ruffInterest = Interest{
 	"ERA001":  {ID: "comment/commented-out-code", Severity: finding.Warn, Message: "Commented-out code. Git remembers it. Delete it."},
 	"T201":    {ID: "code/debug-logging", Severity: finding.Warn, Message: "print left in. Remove it or use the logger."},
@@ -62,13 +71,12 @@ var ruffInterest = Interest{
 	"SIM105":  {ID: "code/empty-catch", Severity: finding.Warn, Message: "try/except/pass. Use contextlib.suppress, and say what you are suppressing."},
 	"SIM108":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "if/else assigning one variable. Use a conditional expression."},
 	"SIM110":  {ID: "structure/loop-to-build-array", Severity: finding.Warn, Message: "Loop that only builds a boolean. Use any() or all()."},
-	"SIM111":  {ID: "structure/loop-to-build-array", Severity: finding.Warn, Message: "Loop that only builds a boolean. Use any() or all()."},
 	"SIM114":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Two branches with the same body. Combine them with or."},
 	"SIM118":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Iterating .keys(). Iterate the mapping."},
 	"TRY002":  {ID: "code/stringly-typed-error", Severity: finding.Info, Message: "Raising a bare Exception. Define an error type."},
 	"TRY300":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "return inside try where else would do."},
 	"TRY301":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "raise inside try, caught by its own except. Split them."},
-	"TRY302":  {ID: "code/pointless-rethrow", Severity: finding.Warn, Message: "try/except that only re-raises. Delete it."},
+	"TRY203":  {ID: "code/pointless-rethrow", Severity: finding.Warn, Message: "try/except that only re-raises. Delete it."},
 	"TRY400":  {ID: "code/log-and-swallow", Severity: finding.Warn, Message: "logging.error in an except block. Use logging.exception or re-raise."},
 	"BLE001":  {ID: "code/broad-except", Severity: finding.Warn, Message: "Catching everything hides the bug you have not met yet."},
 	"E722":    {ID: "code/broad-except", Severity: finding.Warn, Message: "Bare except. Name the exception you expect."},
@@ -104,11 +112,16 @@ func (u *Ruff) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
 		"--exit-zero", // findings are the output, not the exit status
 		"--output-format", "json",
 		"--select", ruffSelect,
-		"--",
 	}
+	for _, threshold := range ruffThresholds {
+		args = append(args, "--config", threshold)
+	}
+	args = append(args, "--")
 	args = append(args, r.Paths...)
 
-	out, err := output(ctx, r.Root, r.Bin, args...)
+	// With --exit-zero the only status left is the one for a run that did not
+	// finish: a selector this version does not know, or a crash.
+	out, err := invoke(ctx, invocation{Dir: r.Root, Bin: r.Bin, Args: args})
 	if err != nil {
 		return nil, err
 	}
@@ -119,12 +132,25 @@ func (u *Ruff) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
 	}
 
 	var found []finding.Finding
+	var unread Unread
 	for _, d := range diags {
+		path := relative(r.Root, d.Filename)
+		if ruffSyntaxError(d.Code) {
+			unread.add(path, d.Message)
+			continue
+		}
 		f, ok := emit(ruffInterest, r.Cfg, u.Name(), d.Code,
-			relative(r.Root, d.Filename), d.Location.Row, d.Location.Column, d.Message, "")
+			path, d.Location.Row, d.Location.Column, d.Message, "")
 		if ok {
 			found = append(found, f)
 		}
 	}
-	return found, nil
+	return found, unread.orNil()
+}
+
+// ruffSyntaxError recognises a file ruff could not parse. It is reported as a
+// diagnostic among the findings, under a code that has changed twice: E999,
+// then none at all, then invalid-syntax.
+func ruffSyntaxError(code string) bool {
+	return code == "" || code == "invalid-syntax" || code == "E999"
 }

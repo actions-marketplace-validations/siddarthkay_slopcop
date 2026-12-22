@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -279,7 +280,7 @@ func RunAll(ctx context.Context, o Options) *Results {
 			found, err := a.Execute(runCtx, Run{Root: o.Root, Bin: bin, Paths: owned, Cfg: o.Cfg})
 			st.Duration = time.Since(start).Round(time.Millisecond).String()
 			st.Findings = len(found)
-			if err != nil {
+			if err != nil && !errors.As(err, new(*Unread)) {
 				st.Reason = err.Error()
 			}
 			outcomes[i] = outcome{status: st, findings: found, paths: owned, err: err}
@@ -292,13 +293,21 @@ func RunAll(ctx context.Context, o Options) *Results {
 			continue
 		}
 		res.Statuses = append(res.Statuses, oc.status)
+		var unread *Unread
 		if oc.err != nil {
 			res.Errors = append(res.Errors, fmt.Errorf("%s: %w", oc.status.Name, oc.err))
 			// A tool that failed answered nothing, so its files stay uncovered
 			// and the native rules keep their say.
-			continue
+			if !errors.As(oc.err, &unread) {
+				continue
+			}
 		}
 		for _, p := range oc.paths {
+			if unread != nil {
+				if _, skipped := unread.Files[p]; skipped {
+					continue
+				}
+			}
 			res.Coverage[p] = append(res.Coverage[p], oc.status.Name)
 		}
 		res.Findings = append(res.Findings, oc.findings...)
@@ -394,28 +403,118 @@ func writeTemp(pattern string, content []byte) (string, func(), error) {
 	return f.Name(), func() { os.Remove(f.Name()) }, nil
 }
 
-// output runs a command and returns stdout. A linter exits non-zero when it
-// finds something, which is success, so the exit code is only fatal when there
-// is no usable output with it.
-func output(ctx context.Context, root, bin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir = root
-	cmd.Env = withoutTokens(os.Environ())
+// invocation is one run of a linter.
+type invocation struct {
+	Dir  string
+	Bin  string
+	Args []string
+	// Env is added to the inherited environment.
+	Env []string
+	// FindingsExit is the status this tool exits with to say that it ran and
+	// found something. Zero for a tool that has no such status.
+	FindingsExit int
+}
+
+// exitError is a tool that ran to the end and reported that it had failed.
+type exitError struct {
+	Code   int
+	Stderr string
+}
+
+func (e *exitError) Error() string {
+	if e.Stderr == "" {
+		return fmt.Sprintf("exit status %d", e.Code)
+	}
+	return fmt.Sprintf("exit status %d: %s", e.Code, e.Stderr)
+}
+
+// invoke runs a linter and returns its stdout. Any exit status other than
+// zero and the one the tool keeps for "found something" is a failure, however
+// much it printed first: several linters write a complete-looking JSON report
+// and only then say, through the status, that part of the run was lost. Stdout
+// comes back with an exitError so the caller can quote what the report says
+// went wrong.
+func invoke(ctx context.Context, inv invocation) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, inv.Bin, inv.Args...)
+	cmd.Dir = inv.Dir
+	cmd.Env = append(withoutTokens(os.Environ()), inv.Env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 
 	out, err := cmd.Output()
-	if err != nil && len(out) == 0 {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 400 {
-			msg = msg[:400] + "…"
-		}
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("timed out after %s", ctx.Err())
-		}
-		return nil, fmt.Errorf("%s: %s", err, msg)
+	if err == nil {
+		return out, nil
 	}
-	return out, nil
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("timed out after %s", ctx.Err())
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() < 0 {
+		return nil, err
+	}
+	if inv.FindingsExit != 0 && exit.ExitCode() == inv.FindingsExit {
+		return out, nil
+	}
+	return out, &exitError{Code: exit.ExitCode(), Stderr: clip(strings.TrimSpace(stderr.String()))}
+}
+
+// explain attaches what a tool's report says went wrong to a failed run whose
+// stderr said nothing, which is where semgrep and cargo both leave it.
+func explain(err error, said string) error {
+	var failed *exitError
+	if said == "" || !errors.As(err, &failed) || failed.Stderr != "" {
+		return err
+	}
+	return &exitError{Code: failed.Code, Stderr: clip(strings.TrimSpace(said))}
+}
+
+func clip(msg string) string {
+	if len(msg) > 400 {
+		return msg[:400] + "…"
+	}
+	return msg
+}
+
+// Unread is the error an adapter returns alongside its findings when the tool
+// answered for most files and could not read some of them. The findings stand.
+// The files it names stay uncovered, so the native rules keep their say there.
+type Unread struct {
+	// Files maps a path to what the tool said about it.
+	Files map[string]string
+}
+
+func (u *Unread) Error() string {
+	paths := make([]string, 0, len(u.Files))
+	for p := range u.Files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	msg := fmt.Sprintf("could not read %s: %s", paths[0], firstLine(u.Files[paths[0]]))
+	switch more := len(paths) - 1; {
+	case more == 1:
+		msg += " (and 1 more file)"
+	case more > 1:
+		msg += fmt.Sprintf(" (and %d more files)", more)
+	}
+	return msg
+}
+
+// add records a file the tool could not read, keeping the first reason given.
+func (u *Unread) add(path, why string) {
+	if u.Files == nil {
+		u.Files = map[string]string{}
+	}
+	if _, seen := u.Files[path]; !seen {
+		u.Files[path] = why
+	}
+}
+
+// orNil is the error to return: nothing when every file was read.
+func (u *Unread) orNil() error {
+	if len(u.Files) == 0 {
+		return nil
+	}
+	return u
 }
 
 // withoutTokens keeps GitHub credentials away from the linters. None needs one,
