@@ -27,7 +27,7 @@ export default [
       unicorn,
       "@typescript-eslint": tseslint.plugin,
     },
-    linterOptions: { reportUnusedDisableDirectives: false },
+    linterOptions: { reportUnusedDisableDirectives: "warn" },
     rules: {
       // Shape.
       complexity: ["warn", 20],
@@ -73,6 +73,10 @@ export default [
       "sonarjs/no-inverted-boolean-check": "warn",
       "sonarjs/no-identical-conditions": "error",
       "sonarjs/no-all-duplicated-branches": "error",
+
+      // A disable comment that names no rule hides every finding above from
+      // then on, including the ones nobody has thought of yet.
+      "unicorn/no-abusive-eslint-disable": "warn",
 
       "unicorn/no-useless-undefined": "warn",
       "unicorn/prefer-ternary": "off",

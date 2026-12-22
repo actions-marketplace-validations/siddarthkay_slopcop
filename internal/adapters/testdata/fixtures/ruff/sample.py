@@ -16,6 +16,25 @@ def debug_print(value):
     print(value)  # want: code/debug-logging
 
 
+def blanket_noqa(value):
+    print(value)  # noqa # want: artifact/blanket-suppression
+
+
+def stale_noqa(value):
+    return value  # noqa: T201 # want: artifact/unused-suppression
+
+
+def noqa_in_use(value):
+    print(value)  # noqa: T201
+
+
+# E501 is a rule ruff was not asked about here, and C901 turns on a limit the
+# repository may set lower. Neither directive can be called unused.
+def noqa_for_the_repository(value):
+    record(value)  # noqa: E501
+    return value  # noqa: C901
+
+
 # Twelve paths: over ruff's own default of ten, inside the twenty SlopCop asks
 # of every language.
 def within_the_limit(n):

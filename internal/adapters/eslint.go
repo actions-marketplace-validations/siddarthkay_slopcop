@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 )
@@ -90,6 +92,8 @@ var eslintInterest = Interest{
 
 	"@typescript-eslint/no-explicit-any": {ID: "code/any-type", Severity: finding.Warn, Message: "any defeats the type checker. Name the type."},
 
+	eslintUnusedDirective: {ID: "artifact/unused-suppression", Severity: finding.Info, Message: "eslint-disable for a rule that reports nothing here. Delete it."},
+
 	"sonarjs/cognitive-complexity":         {ID: "shape/complex-function", Severity: finding.Warn, Message: "Function is too hard to hold in your head. Split it."},
 	"sonarjs/no-identical-functions":       {ID: "shape/duplicate-block", Severity: finding.Warn, Message: "This function already exists elsewhere. Call it."},
 	"sonarjs/no-duplicated-branches":       {ID: "shape/duplicate-block", Severity: finding.Warn, Message: "Two branches with the same body. Combine them."},
@@ -103,8 +107,43 @@ var eslintInterest = Interest{
 	"sonarjs/no-identical-conditions":      {ID: "structure/duplicate-condition", Severity: finding.Error, Message: "The same condition tested twice. One branch is dead."},
 	"sonarjs/no-all-duplicated-branches":   {ID: "structure/duplicate-condition", Severity: finding.Error, Message: "Every branch does the same thing. The condition does nothing."},
 
+	"unicorn/no-abusive-eslint-disable": {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "eslint-disable that names no rule silences all of them. Name the one it is for."},
+
 	"unicorn/no-useless-undefined": {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Explicit undefined that changes nothing. Delete it."},
 	"unicorn/no-lonely-if":         {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Lone if inside an else. Use else if."},
+}
+
+// eslintUnusedDirective is the key eslint's report of a disable comment that
+// disabled nothing is looked up under. Eslint gives it no rule id.
+const eslintUnusedDirective = "unused-disable-directive"
+
+// eslintLimits are the rules whose answer depends on a number SlopCop sets. A
+// disable comment for one of them may be earning its keep at the repository's
+// own limit while looking unused at this one.
+var eslintLimits = map[string]bool{
+	"complexity": true, "max-depth": true, "max-params": true,
+	"max-lines-per-function": true, "max-nested-callbacks": true,
+	"sonarjs/cognitive-complexity": true,
+}
+
+var eslintUnusedRe = regexp.MustCompile(`^Unused eslint-disable directive \(no problems were reported from (.+)\)\.$`)
+
+// eslintDirectiveIsStale decides whether a report of an unused disable comment
+// can be trusted. The config SlopCop lints with enables a fraction of what the
+// repository's does, so the comment counts as unused only when every rule it
+// names is one SlopCop asked about, and none of them turns on a limit.
+func eslintDirectiveIsStale(message string) bool {
+	m := eslintUnusedRe.FindStringSubmatch(message)
+	if m == nil {
+		return false
+	}
+	for _, rule := range strings.Split(m[1], " or ") {
+		rule = strings.Trim(rule, "'")
+		if _, asked := eslintInterest[rule]; !asked || eslintLimits[rule] {
+			return false
+		}
+	}
+	return true
 }
 
 type eslintFile struct {
@@ -154,6 +193,9 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 			if m.Fatal {
 				unread.add(path, m.Message)
 				continue
+			}
+			if m.RuleID == "" && eslintDirectiveIsStale(m.Message) {
+				m.RuleID = eslintUnusedDirective
 			}
 			if m.RuleID == "" {
 				continue // a parse error, not a finding

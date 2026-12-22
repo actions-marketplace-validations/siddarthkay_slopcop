@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"regexp"
 	"strings"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
@@ -38,9 +39,11 @@ var ruffSelect = strings.Join([]string{
 	"TD",    // TODO hygiene
 	"FIX",   // FIXME and friends left behind
 	"ANN401",
-	"ARG",  // parameters nothing uses
-	"PIE",  // unnecessary code
-	"S110", // try/except/pass
+	"ARG",    // parameters nothing uses
+	"PIE",    // unnecessary code
+	"S110",   // try/except/pass
+	"PGH004", // a noqa that names no rule
+	"RUF100", // a noqa for a rule that does not fire there
 }, ",")
 
 // ruffThresholds are the limits the Go and JavaScript configurations use.
@@ -92,6 +95,38 @@ var ruffInterest = Interest{
 	"ARG002":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Parameter nothing reads. Delete it."},
 	"PIE790":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Unnecessary pass. Delete it."},
 	"PIE794":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Field defined twice in one class."},
+	"PGH004":  {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "noqa that names no rule silences all of them. Name the one it is for."},
+	"RUF100":  {ID: "artifact/unused-suppression", Severity: finding.Info, Message: "noqa for a rule that reports nothing here. Delete it."},
+}
+
+// ruffLimits are the rules whose answer depends on a number SlopCop sets. A
+// noqa for one of them may be earning its keep at the repository's own limit
+// while looking unused at this one.
+var ruffLimits = map[string]bool{
+	"C901": true, "PLR0911": true, "PLR0912": true, "PLR0913": true, "PLR0915": true,
+}
+
+var ruffUnusedCodes = regexp.MustCompile("\\bunused: ([^;)]*)")
+
+// ruffNoqaIsStale decides whether an unused-noqa report can be trusted. Ruff
+// was asked about a fraction of the rules the repository lints with, so a
+// directive counts as unused only when every code it names is one ruff was
+// asked about here, and none of them turns on a limit.
+func ruffNoqaIsStale(message string) bool {
+	if strings.Contains(message, "non-enabled:") || strings.Contains(message, "unknown:") {
+		return false
+	}
+	m := ruffUnusedCodes.FindStringSubmatch(message)
+	if m == nil {
+		return false
+	}
+	for _, code := range strings.Split(m[1], ",") {
+		code = strings.Trim(code, " `")
+		if _, asked := ruffInterest[code]; !asked || ruffLimits[code] {
+			return false
+		}
+	}
+	return true
 }
 
 type ruffDiagnostic struct {
@@ -137,6 +172,9 @@ func (u *Ruff) Execute(ctx context.Context, r Run) ([]finding.Finding, error) {
 		path := relative(r.Root, d.Filename)
 		if ruffSyntaxError(d.Code) {
 			unread.add(path, d.Message)
+			continue
+		}
+		if d.Code == "RUF100" && !ruffNoqaIsStale(d.Message) {
 			continue
 		}
 		f, ok := emit(ruffInterest, r.Cfg, u.Name(), d.Code,

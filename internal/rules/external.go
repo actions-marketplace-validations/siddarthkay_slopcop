@@ -46,6 +46,12 @@ var externalRules = []ExternalRule{
 	{"code/dead-assignment", finding.Warn,
 		"A value assigned and never read.",
 		[]string{"golangci-lint"}},
+	{"artifact/blanket-suppression", finding.Warn,
+		"A suppression that names no rule, so it silences every check there is.",
+		[]string{"golangci-lint", "ruff", "eslint"}},
+	{"artifact/unused-suppression", finding.Info,
+		"A suppression for a rule that reports nothing where it sits.",
+		[]string{"ruff", "eslint"}},
 }
 
 // ExternalRule documents an id produced outside the native engine.

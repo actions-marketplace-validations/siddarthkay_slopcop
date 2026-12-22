@@ -51,6 +51,38 @@ func missing(t *testing.T, what string) {
 	t.Skipf("%s does not run here", what)
 }
 
+// shippedESLint is the adapter as the toolchain sets it up: the embedded
+// config, in a directory whose node_modules has the plugins it imports.
+// Eslint resolves a plugin from where the config is, so the config under test
+// is laid down beside a link to the modules eslint itself was installed with.
+func shippedESLint(t *testing.T, bin string) *ESLint {
+	t.Helper()
+	modules, err := filepath.EvalSymlinks(bin)
+	for err == nil && filepath.Base(modules) != "node_modules" {
+		if parent := filepath.Dir(modules); parent != modules {
+			modules = parent
+			continue
+		}
+		err = os.ErrNotExist
+	}
+	if err == nil {
+		_, err = os.Stat(filepath.Join(modules, "eslint-plugin-sonarjs"))
+	}
+	if err != nil {
+		missing(t, "eslint with the plugins SlopCop's config imports")
+	}
+
+	dir := t.TempDir()
+	if err := os.Symlink(modules, filepath.Join(dir, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, ESLintConfigName)
+	if err := os.WriteFile(config, eslintConfig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return &ESLint{configPath: config, ownConfig: true}
+}
+
 // checkout copies a fixture to somewhere a linter may write, and lists the
 // files in it with the given extensions.
 func checkout(t *testing.T, fixture, into string, exts ...string) []string {
@@ -163,6 +195,13 @@ func TestRuffFixture(t *testing.T) {
 	root := t.TempDir()
 	paths := checkout(t, "ruff", root, "py")
 	compare(t, reported(lintFixture(t, &Ruff{}, bin, root, paths)), wanted(t, root, paths))
+}
+
+func TestESLintFixture(t *testing.T) {
+	bin := linter(t, "eslint")
+	root := t.TempDir()
+	paths := checkout(t, "eslint", root, "js")
+	compare(t, reported(lintFixture(t, shippedESLint(t, bin), bin, root, paths)), wanted(t, root, paths))
 }
 
 // The checkout sits under a directory with "vendor" in its name. golangci-lint

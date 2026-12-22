@@ -75,6 +75,9 @@ var golangciInterest = Interest{
 	"nilerr":       {ID: "code/swallowed-error", Severity: finding.Error, Message: "Error checked, then nil returned. The caller will never know."},
 	"wastedassign": {ID: "code/dead-assignment", Severity: finding.Warn, Message: "Value assigned and never read."},
 	"ineffassign":  {ID: "code/dead-assignment", Severity: finding.Warn, Message: "Value assigned and never read."},
+
+	"nolintlint/specific":    {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "//nolint that names no linter silences all of them. Name the one it is for."},
+	"nolintlint/explanation": {ID: "artifact/lint-suppressed-silently", Severity: finding.Warn, Message: "Linter silenced with no reason. Say why on the same line."},
 }
 
 // gocriticSlop and reviveSlop narrow the two general-purpose linters down to the
@@ -194,7 +197,11 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 		if !wanted[path] {
 			continue
 		}
-		text, ok := narrow(issue.FromLinter, issue.Text)
+		linter := issue.FromLinter
+		if linter == "nolintlint" {
+			linter = nolintCheck(issue.Text)
+		}
+		text, ok := narrow(linter, issue.Text)
 		if !ok {
 			continue
 		}
@@ -202,7 +209,7 @@ func (g *GolangCI) lintModule(ctx context.Context, r Run, dir string) ([]finding
 		if len(issue.SourceLines) > 0 {
 			snippet = strings.TrimSpace(issue.SourceLines[0])
 		}
-		f, ok := emit(golangciInterest, r.Cfg, g.Name(), issue.FromLinter,
+		f, ok := emit(golangciInterest, r.Cfg, g.Name(), linter,
 			path, issue.Pos.Line, issue.Pos.Column, text, snippet)
 		if ok {
 			found = append(found, f)
@@ -251,6 +258,20 @@ func narrow(linter, text string) (string, bool) {
 		return strings.TrimSpace(rest), true
 	}
 	return msg, true
+}
+
+// nolintCheck names which of nolintlint's complaints this is, as a key into the
+// interest list. It makes several, tells them apart only in prose, and two of
+// them are SlopCop's business: a directive that names no linter, and one that
+// gives no reason. The rest are about spacing.
+func nolintCheck(text string) string {
+	switch {
+	case strings.Contains(text, "should mention specific linter"):
+		return "nolintlint/specific"
+	case strings.Contains(text, "should provide explanation"):
+		return "nolintlint/explanation"
+	}
+	return "nolintlint"
 }
 
 func looksLikeJSON(b []byte) bool { return len(trimToJSON(b)) > 0 }
