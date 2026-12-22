@@ -375,6 +375,10 @@ failOn: error
 # Above this many added lines a change is too big to review honestly.
 maxAddedLines: 1000
 
+# What the contribution policy says about declaring AI assistance: required,
+# allowed or forbidden. It sets how an attribution is reported.
+# aiDisclosure: required
+
 # Different policy for part of the tree. Later entries win.
 overrides: []
 #  - paths: ["**/*_test.go", "test/**"]

@@ -329,6 +329,12 @@ severity:
 
 ignore: ["docs/vendor/**"]
 failOn: error            # error, warn, info or never
+
+# What the contribution policy says about declaring AI assistance: required,
+# allowed or forbidden. Forbidden makes an attribution an error. Required or
+# allowed accepts a Co-Authored-By or Assisted-by trailer and notes a tool's
+# own footer. Left out, a trailer is a note and a footer is a warning.
+aiDisclosure: required
 maxAddedLines: 1000
 
 # A different policy for part of the tree. Later entries win.

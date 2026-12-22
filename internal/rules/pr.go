@@ -61,11 +61,14 @@ var prRules = []*PRRule{
 		Hits:     []string{"Let me know if you have any questions!"},
 	},
 	{
-		ID:       "pr/ai-attribution",
-		Severity: finding.Error,
+		ID: "pr/ai-attribution",
+		// The footer a tool appends, as against a trailer somebody wrote. A
+		// warning until aiDisclosure says what this repository's policy is.
+		Severity: finding.Warn,
 		Message:  "AI attribution in the description. Review the diff and take ownership of it.",
-		Pattern:  `(?i)(?:generated (?:with|by)\s*\[?(?:claude|chatgpt|copilot|cursor|gemini|codex)|co-authored-by:\s*(?:claude|chatgpt|copilot)|🤖\s*generated)`,
+		Pattern:  `(?i)(?:generated (?:with|by)\s*\[?(?:claude|chatgpt|copilot|cursor|gemini|codex)|🤖\s*generated)`,
 		Hits:     []string{"🤖 Generated with Claude Code"},
+		Misses:   []string{"Co-Authored-By: Claude <noreply@anthropic.com>"},
 	},
 	{
 		ID:       "pr/uncapped-list",

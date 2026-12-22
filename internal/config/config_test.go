@@ -151,3 +151,41 @@ func TestAdapterSelection(t *testing.T) {
 		t.Error("disable did not remove exactly one adapter")
 	}
 }
+
+// A repository's AI policy decides how an attribution is reported. With none
+// stated the rules keep their own defaults, and a severity named in the config
+// outranks the policy.
+func TestAIDisclosurePolicySetsTheAttributionSeverities(t *testing.T) {
+	const trailer, signature = "artifact/ai-disclosure", "pr/ai-attribution"
+
+	unset := Default()
+	if got := unset.Severity("a.go", trailer, finding.Info); got != finding.Info || !unset.Enabled("a.go", trailer) {
+		t.Errorf("with no policy the trailer rule is %s, want its own default", got)
+	}
+
+	for _, policy := range []string{"required", "allowed"} {
+		cfg := MustResolve(File{AIDisclosure: policy})
+		if cfg.Enabled("a.go", trailer) {
+			t.Errorf("%s: a trailer is what the policy asks for, and it was reported", policy)
+		}
+		if got := cfg.Severity("a.go", signature, finding.Warn); got != finding.Info {
+			t.Errorf("%s: a tool signature is %s, want info", policy, got)
+		}
+	}
+
+	forbidden := MustResolve(File{AIDisclosure: "forbidden"})
+	for _, rule := range []string{trailer, signature, "artifact/ai-attribution"} {
+		if got := forbidden.Severity("a.go", rule, finding.Info); got != finding.Error {
+			t.Errorf("forbidden: %s is %s, want error", rule, got)
+		}
+	}
+
+	named := MustResolve(File{AIDisclosure: "forbidden", Severity: map[string]string{trailer: "warn"}})
+	if got := named.Severity("a.go", trailer, finding.Info); got != finding.Warn {
+		t.Errorf("a severity set by name is %s, want it to outrank the policy", got)
+	}
+
+	if _, err := Resolve(File{AIDisclosure: "sometimes"}); err == nil {
+		t.Error("a policy that is none of the three was accepted")
+	}
+}
