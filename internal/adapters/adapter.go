@@ -453,11 +453,31 @@ func relative(root, path string) string {
 	if err != nil {
 		return filepath.ToSlash(path)
 	}
+	if rel, ok := inside(abs, path); ok {
+		return rel
+	}
+	// A linter reports where a file really is. When the root was reached
+	// through a symlink, as /tmp is on macOS, that is a different path, and
+	// measured from the root as given it leads out of the repository.
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		if rel, ok := inside(resolved, path); ok {
+			return rel
+		}
+	}
 	rel, err := filepath.Rel(abs, path)
 	if err != nil {
 		return filepath.ToSlash(path)
 	}
 	return filepath.ToSlash(rel)
+}
+
+// inside gives a path relative to a directory, when it is under it.
+func inside(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
 }
 
 // emit builds a finding from an interest entry, or reports that the rule is one
