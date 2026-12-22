@@ -68,3 +68,27 @@ func TestCommentBloatLeavesDocumentationAlone(t *testing.T) {
 		t.Error("two lines of narration for every line of code were not reported")
 	}
 }
+
+// A description is held to a length that grows with the change it describes.
+// The same six hundred words are too many for a one-line fix and in proportion
+// for a thousand added lines.
+func TestDescriptionCapsGrowWithTheChange(t *testing.T) {
+	body := strings.Repeat("word ", 600) + "\n" + strings.Repeat("- one more point\n", 12)
+	fires := func(id string, additions int) bool {
+		for _, rule := range prRules {
+			if rule.ID == id {
+				return rule.Fn(&PR{Body: body, Additions: additions})
+			}
+		}
+		t.Fatalf("%s is gone", id)
+		return false
+	}
+	for _, id := range []string{"pr/wall-of-text", "pr/uncapped-list"} {
+		if !fires(id, 1) {
+			t.Errorf("%s: not reported on a one-line change", id)
+		}
+		if fires(id, 1000) {
+			t.Errorf("%s: reported on a thousand-line change", id)
+		}
+	}
+}
