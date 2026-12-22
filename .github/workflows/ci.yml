@@ -42,11 +42,14 @@ jobs:
         with:
           go-version: '1.23'
           cache: true
-      # golangci-lint-action cannot install without also running the linter.
-      - name: Install golangci-lint
+      # The script the image and the action install from, so this job judges
+      # with the pinned versions and has every linter they have. A linter that
+      # is not installed is skipped and nothing fails, so one left out here
+      # would go unnoticed.
+      - name: Install the pinned linters
         run: |
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.1.5/install.sh \
-            | sh -s -- -b "$(go env GOPATH)/bin" v2.1.5
+          sh scripts/install-linters.sh "$RUNNER_TEMP/slopcop-linters" all
+          echo "SLOPCOP_TOOLCHAIN=$RUNNER_TEMP/slopcop-linters" >> "$GITHUB_ENV"
 
       - run: go build -o slopcop ./cmd/slopcop
 
@@ -60,6 +63,13 @@ jobs:
       # golangci-lint actually prints.
       - name: Scan
         run: ./slopcop . --format github
+
+      # Skipped or failed, a linter leaves the scan above green. This repository
+      # is Go with one JavaScript file, so those two have to have answered.
+      - name: The linters this repository needs answered
+        run: |
+          ./slopcop . --format json --fail-on never \
+            | jq -e '.linters | contains(["eslint", "golangci-lint"])'
 
   action:
     name: The action runs as a consumer would use it
@@ -117,9 +127,14 @@ jobs:
           mode: scan
           linters: all
 
+      # The action keeps the toolchain to itself. Every step from here on is
+      # about the linters it installed, so each is pointed at them once, here.
+      - name: Point the steps below at those linters
+        run: echo "SLOPCOP_TOOLCHAIN=$RUNNER_TEMP/slopcop-linters" >> "$GITHUB_ENV"
+
       - name: Every linter is found
         run: |
-          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop doctor --json \
+          slopcop doctor --json \
             | jq -e '[.adapters[] | select(.path) | .name] | contains(["eslint", "golangci-lint", "ruff", "semgrep"])'
 
       # Each adapter against the linter it wraps, at the pinned version, over
@@ -133,18 +148,18 @@ jobs:
       - name: Every adapter gets an answer out of its linter
         env:
           SLOPCOP_REQUIRE_LINTERS: '1'
-        run: |
-          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" \
-            go test -count=1 -run 'Fixture|PackValidates' -v ./internal/adapters/
+        run: go test -count=1 -run 'Fixture|PackValidates' -v ./internal/adapters/
 
-      # A preview: it reads the issues and writes nothing.
+      # A preview: it reads the issues and writes nothing. The line it is
+      # checked for names the linters the scan ran with, and a scan that ran
+      # with none of them still produced one.
       - name: The inventory is built from that scan
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           slopcop scan --fail-on never --format json --output "$RUNNER_TEMP/inventory.json"
-          SLOPCOP_TOOLCHAIN="$RUNNER_TEMP/slopcop-linters" slopcop inventory --report "$RUNNER_TEMP/inventory.json" \
-            | grep 'with SlopCop'
+          slopcop inventory --report "$RUNNER_TEMP/inventory.json" \
+            | grep 'with SlopCop .*golangci-lint.*eslint'
 
   # The jobs above run this commit's code. This one runs the last release, the
   # way every other repository does, so a broken download shows up here first.
