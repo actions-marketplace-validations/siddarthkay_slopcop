@@ -146,14 +146,8 @@ func commentHeavyChange(files []*source.File) []ChangeHit {
 		if !judgedForComments(f) {
 			continue
 		}
-		here, at := 0, 0
+		here, at := commentary(f)
 		for _, l := range f.Lines {
-			if l.Kind == source.KindComment && len(l.Comment) > 0 {
-				here++
-				if at == 0 {
-					at = l.Num
-				}
-			}
 			if l.HasCode() {
 				code++
 			}
@@ -167,7 +161,7 @@ func commentHeavyChange(files []*source.File) []ChangeHit {
 	if comments < heavyMinComments || total < heavyMinLines || comments*100 < heavyPercent*total {
 		return nil
 	}
-	worst.Message = fmt.Sprintf("%d%% of this change is comment, most of it here. Keep the lines that say why.",
+	worst.Message = fmt.Sprintf("%d%% of this change is short commentary, most of it here. Keep the lines that say why.",
 		comments*100/total)
 	return []ChangeHit{worst}
 }
