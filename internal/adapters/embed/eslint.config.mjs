@@ -32,7 +32,7 @@ export default [
       // Shape.
       complexity: ["warn", 20],
       "max-depth": ["warn", 5],
-      "max-params": ["warn", 5],
+      "max-params": ["warn", 6],
       "max-lines-per-function": ["warn", { max: 80, skipComments: true, skipBlankLines: true }],
       "max-nested-callbacks": ["warn", 4],
 
@@ -48,6 +48,10 @@ export default [
 
       // Errors thrown away.
       "no-empty": ["warn", { allowEmptyCatch: false }],
+      // no-empty reports every empty block in the same words. This marks the
+      // ones that are the body of a catch, so the adapter can tell an error
+      // thrown away from an if with nothing in it. It is never reported itself.
+      "no-restricted-syntax": ["warn", "CatchClause > BlockStatement[body.length=0]"],
       "no-empty-function": ["warn", { allow: ["arrowFunctions"] }],
       "no-useless-catch": "warn",
 

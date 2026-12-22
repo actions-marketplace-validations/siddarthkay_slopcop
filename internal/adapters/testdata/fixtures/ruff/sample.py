@@ -16,6 +16,42 @@ def debug_print(value):
     print(value)  # want: code/debug-logging
 
 
+class Shape:
+    @classmethod
+    def build(cls, unused):  # want: structure/dead-parameter
+        return cls()
+
+
+def six_parameters(a, b, c, d, e, f):
+    return a + b + c + d + e + f
+
+
+def seven_parameters(a, b, c, d, e, f, g):  # want: structure/too-many-params
+    return a + b + c + d + e + f + g
+
+
+def ternary_boolean(ready):
+    return True if ready else False  # want: structure/redundant-boolean
+
+
+def contradiction(ready):
+    return ready and not ready  # want: structure/duplicate-condition
+
+
+def explicit_none(value):
+    if value:
+        record(value)
+    return None  # want: structure/not-simplest-form
+
+
+def reraise_by_name(value):
+    try:
+        return parse(value)
+    except ValueError as err:
+        record(value)
+        raise err  # want: structure/not-simplest-form
+
+
 def blanket_noqa(value):
     print(value)  # noqa # want: artifact/blanket-suppression
 

@@ -53,6 +53,9 @@ var ruffSelect = strings.Join([]string{
 var ruffThresholds = []string{
 	"lint.mccabe.max-complexity = 20", // gocyclo min-complexity, eslint complexity
 	"lint.pylint.max-statements = 50", // funlen statements
+	// revive argument-limit, and the native rule's "more than 6"
+	"lint.pylint.max-args = 6",
+	"lint.pylint.max-positional-args = 6",
 }
 
 var ruffInterest = Interest{
@@ -63,7 +66,11 @@ var ruffInterest = Interest{
 	"PLR0911": {ID: "shape/complex-function", Severity: finding.Warn, Message: "Too many return points. Split the function."},
 	"PLR0912": {ID: "shape/complex-function", Severity: finding.Warn, Message: "Too many branches. Split the function."},
 	"PLR0913": {ID: "structure/too-many-params", Severity: finding.Warn, Message: "Too many parameters. Pass one object, or split the function."},
+	"PLR0917": {ID: "structure/too-many-params", Severity: finding.Warn, Message: "Too many positional parameters. Pass one object, or split the function."},
 	"PLR0915": {ID: "shape/long-function", Severity: finding.Warn, Message: "Too many statements in one function. Split it."},
+	"RET501":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "return None where a bare return says the same."},
+	"RET502":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Bare return in a function that returns a value elsewhere. Write return None."},
+	"RET503":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Returns a value on some paths and falls off the end on others. Write the return."},
 	"RET504":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Assigned only to be returned. Return the expression."},
 	"RET505":  {ID: "structure/else-after-return", Severity: finding.Warn, Message: "else after return. Drop the else and unindent the body."},
 	"RET506":  {ID: "structure/else-after-return", Severity: finding.Warn, Message: "else after raise. Drop the else and unindent the body."},
@@ -76,10 +83,19 @@ var ruffInterest = Interest{
 	"SIM110":  {ID: "structure/loop-to-build-array", Severity: finding.Warn, Message: "Loop that only builds a boolean. Use any() or all()."},
 	"SIM114":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Two branches with the same body. Combine them with or."},
 	"SIM118":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Iterating .keys(). Iterate the mapping."},
+	"SIM210":  {ID: "structure/redundant-boolean", Severity: finding.Warn, Message: "Ternary that returns a boolean. Use the condition."},
+	"SIM211":  {ID: "structure/redundant-boolean", Severity: finding.Warn, Message: "Ternary that returns a boolean. Negate the condition."},
+	"SIM212":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Ternary on a negated condition. Swap the arms."},
+	"SIM220":  {ID: "structure/duplicate-condition", Severity: finding.Error, Message: "A condition and its own negation. This is always false."},
+	"SIM221":  {ID: "structure/duplicate-condition", Severity: finding.Error, Message: "A condition or its own negation. This is always true."},
+	"SIM222":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "or True makes the whole condition true. The rest of it is dead."},
+	"SIM223":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "and False makes the whole condition false. The rest of it is dead."},
 	"TRY002":  {ID: "code/stringly-typed-error", Severity: finding.Info, Message: "Raising a bare Exception. Define an error type."},
+	"TRY201":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "raise naming the exception just caught. A bare raise does the same."},
 	"TRY300":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "return inside try where else would do."},
 	"TRY301":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "raise inside try, caught by its own except. Split them."},
 	"TRY203":  {ID: "code/pointless-rethrow", Severity: finding.Warn, Message: "try/except that only re-raises. Delete it."},
+	"TRY401":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "logging.exception already records the exception. Leave it out of the message."},
 	"TRY400":  {ID: "code/log-and-swallow", Severity: finding.Warn, Message: "logging.error in an except block. Use logging.exception or re-raise."},
 	"BLE001":  {ID: "code/broad-except", Severity: finding.Warn, Message: "Catching everything hides the bug you have not met yet."},
 	"E722":    {ID: "code/broad-except", Severity: finding.Warn, Message: "Bare except. Name the exception you expect."},
@@ -93,6 +109,9 @@ var ruffInterest = Interest{
 	"ANN401":  {ID: "code/any-type", Severity: finding.Warn, Message: "Any defeats the type checker. Name the type."},
 	"ARG001":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Parameter nothing reads. Delete it."},
 	"ARG002":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Parameter nothing reads. Delete it."},
+	"ARG003":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Parameter nothing reads. Delete it."},
+	"ARG004":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Parameter nothing reads. Delete it."},
+	"ARG005":  {ID: "structure/dead-parameter", Severity: finding.Info, Message: "Lambda parameter nothing reads. Delete it."},
 	"PIE790":  {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Unnecessary pass. Delete it."},
 	"PIE794":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Field defined twice in one class."},
 	"PGH004":  {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "noqa that names no rule silences all of them. Name the one it is for."},
@@ -103,7 +122,7 @@ var ruffInterest = Interest{
 // noqa for one of them may be earning its keep at the repository's own limit
 // while looking unused at this one.
 var ruffLimits = map[string]bool{
-	"C901": true, "PLR0911": true, "PLR0912": true, "PLR0913": true, "PLR0915": true,
+	"C901": true, "PLR0911": true, "PLR0912": true, "PLR0913": true, "PLR0915": true, "PLR0917": true,
 }
 
 var ruffUnusedCodes = regexp.MustCompile("\\bunused: ([^;)]*)")

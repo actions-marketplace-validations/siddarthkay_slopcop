@@ -83,8 +83,9 @@ var eslintInterest = Interest{
 	"no-useless-rename":      {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Rename to the same name. Delete it."},
 	"no-useless-concat":      {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Two literals concatenated. Write one."},
 	"no-useless-constructor": {ID: "structure/empty-constructor", Severity: finding.Warn, Message: "Constructor that does nothing. Delete it."},
-	"no-empty":               {ID: "code/empty-catch", Severity: finding.Error, Message: "Empty block. Handle the case or delete it."},
-	"no-empty-function":      {ID: "code/empty-catch", Severity: finding.Warn, Message: "Empty function body. Implement it or delete it."},
+	"no-empty":               {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Empty block. Handle the case or delete it."},
+	eslintEmptyCatch:         {ID: "code/empty-catch", Severity: finding.Error, Message: "Empty catch. Handle the error or let it propagate."},
+	"no-empty-function":      {ID: "structure/empty-function", Severity: finding.Warn, Message: "Empty function body. Implement it or delete it."},
 	"no-useless-catch":       {ID: "code/pointless-rethrow", Severity: finding.Warn, Message: "try/catch that only rethrows. Delete the try/catch."},
 	"no-console":             {ID: "code/debug-logging", Severity: finding.Warn, Message: "console left in. Remove it or use the logger."},
 	"no-debugger":            {ID: "code/debug-logging", Severity: finding.Error, Message: "debugger statement. Remove it."},
@@ -110,8 +111,14 @@ var eslintInterest = Interest{
 	"unicorn/no-abusive-eslint-disable": {ID: "artifact/blanket-suppression", Severity: finding.Warn, Message: "eslint-disable that names no rule silences all of them. Name the one it is for."},
 
 	"unicorn/no-useless-undefined": {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Explicit undefined that changes nothing. Delete it."},
-	"unicorn/no-lonely-if":         {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Lone if inside an else. Use else if."},
+	"unicorn/no-lonely-if":         {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Two nested ifs. Combine the conditions."},
 }
+
+// eslintEmptyCatch is the key an empty block is looked up under when it is the
+// body of a catch. no-empty says "Empty block statement." about that and about
+// an empty if alike; the config has no-restricted-syntax mark the catches, and
+// a no-empty report at a marked position is the one that threw an error away.
+const eslintEmptyCatch = "no-empty/catch"
 
 // eslintUnusedDirective is the key eslint's report of a disable comment that
 // disabled nothing is looked up under. Eslint gives it no rule id.
@@ -189,6 +196,12 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 	var unread Unread
 	for _, file := range files {
 		path := relative(r.Root, file.FilePath)
+		catches := map[[2]int]bool{}
+		for _, m := range file.Messages {
+			if m.RuleID == "no-restricted-syntax" {
+				catches[[2]int{m.Line, m.Column}] = true
+			}
+		}
 		for _, m := range file.Messages {
 			if m.Fatal {
 				unread.add(path, m.Message)
@@ -196,6 +209,9 @@ func (e *ESLint) Execute(ctx context.Context, r Run) ([]finding.Finding, error) 
 			}
 			if m.RuleID == "" && eslintDirectiveIsStale(m.Message) {
 				m.RuleID = eslintUnusedDirective
+			}
+			if m.RuleID == "no-empty" && catches[[2]int{m.Line, m.Column}] {
+				m.RuleID = eslintEmptyCatch
 			}
 			if m.RuleID == "" {
 				continue // a parse error, not a finding
