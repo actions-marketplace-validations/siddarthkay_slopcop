@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/siddarthkay/slopcop/internal/finding"
 	"github.com/siddarthkay/slopcop/internal/lang"
@@ -17,8 +18,9 @@ import (
 // the problem.
 var densityRules = []*FileRule{
 	{
-		ID:       "density/em-dash",
-		Severity: finding.Warn,
+		ID: "density/em-dash",
+		// Informational for the same reason as prose/em-dash-pileup.
+		Severity: finding.Info,
 		Message:  "Em dash on nearly every line. Rewrite with full stops.",
 		Fn: func(f *source.File) int {
 			text, words := proseOf(f)
@@ -31,6 +33,12 @@ var densityRules = []*FileRule{
 			}
 			return anchor(f, func(l source.Line) bool { return bytes.Contains(l.Raw, []byte("—")) })
 		},
+	},
+	{
+		ID:       "density/prose-tells",
+		Severity: finding.Warn,
+		Message:  "Marketing vocabulary and essay constructions keep recurring. Rewrite it plainly.",
+		Fn:       proseTells,
 	},
 	{
 		ID:       "density/bold-scatter",
@@ -296,6 +304,76 @@ func proseOf(f *source.File) ([]byte, int) {
 		buf.WriteByte('\n')
 	}
 	return buf.Bytes(), len(bytes.Fields(buf.Bytes()))
+}
+
+// proseTellIDs are the line rules that are weak evidence one hit at a time and
+// are therefore reported as information, then judged here as a rate. They are
+// vocabulary with honest technical uses and constructions people also write.
+var proseTellIDs = []string{
+	"prose/importance-inflation",
+	"prose/fake-strong-verbs",
+	"prose/binary-contrast",
+	"prose/negative-listing",
+	"prose/not-only-but-also",
+	"prose/connector-slop",
+}
+
+// proseTellRules finds those rules in the prose set. It reads the slice and not
+// the registry, which is built from this file's rules and cannot be asked for
+// them while they are being declared.
+var proseTellRules = sync.OnceValue(func() []*Rule {
+	var tells []*Rule
+	for _, id := range proseTellIDs {
+		for _, rule := range proseRules {
+			if rule.ID == id {
+				tells = append(tells, rule)
+			}
+		}
+	}
+	return tells
+})
+
+// The two limits a text has to pass before its tells are reported. Nobody has
+// published thresholds for engineering prose, so these are a judgement: three
+// uses of one tell, or two of one and two of others, in a text short enough
+// that they amount to one in every hundred words.
+const (
+	minTellWeight     = 5
+	minTellsPer1000Wd = 10.0
+)
+
+// proseTells weighs the tells in a file against its length. The nth use of the
+// same tell counts n times, so one binary contrast costs 1 and three cost 6:
+// repetition is what separates a habit of the text from a turn of phrase.
+func proseTells(f *source.File) int {
+	tells := proseTellRules()
+	counts := make([]int, len(tells))
+	words, first := 0, 0
+	for _, l := range f.Lines {
+		if l.Kind == source.KindFenced || len(l.Comment) == 0 {
+			continue
+		}
+		words += len(bytes.Fields(l.Comment))
+		for i, rule := range tells {
+			if rule.re == nil {
+				continue
+			}
+			n := len(rule.re.FindAll(rule.TextFor(l), -1))
+			if n > 0 && first == 0 {
+				first = l.Num
+			}
+			counts[i] += n
+		}
+	}
+
+	weight := 0
+	for _, n := range counts {
+		weight += n * (n + 1) / 2
+	}
+	if weight < minTellWeight || float64(weight)/float64(words)*1000 < minTellsPer1000Wd {
+		return 0
+	}
+	return first
 }
 
 func per100(n, words int) float64 {

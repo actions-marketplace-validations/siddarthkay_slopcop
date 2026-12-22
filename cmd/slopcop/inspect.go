@@ -363,7 +363,7 @@ disable: []
 
 # Change a rule's severity instead of switching it off.
 severity: {}
-#  prose/em-dash-pileup: info
+#  prose/hedging: info
 
 # Extra paths to skip, on top of the built-in generated-file list.
 ignore: []

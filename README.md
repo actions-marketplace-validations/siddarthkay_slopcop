@@ -325,7 +325,7 @@ disable:
 
 # Change a rule's severity rather than switching it off.
 severity:
-  prose/em-dash-pileup: info
+  prose/hedging: info
 
 ignore: ["docs/vendor/**"]
 failOn: error            # error, warn, info or never
