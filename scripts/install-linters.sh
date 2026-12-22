@@ -10,10 +10,12 @@ set -eu
 GOLANGCI_VERSION=2.16.0
 RUFF_VERSION=0.17.7
 SEMGREP_VERSION=1.189.0
-ESLINT_VERSION=9.39.5
-ESLINT_SONARJS_VERSION=3.0.7
-ESLINT_UNICORN_VERSION=56.0.1
-TYPESCRIPT_ESLINT_VERSION=8.76.0
+# eslint 10 and this unicorn need Node 22.13 or newer.
+ESLINT_VERSION=10.17.0
+ESLINT_SONARJS_VERSION=4.2.3
+ESLINT_UNICORN_VERSION=81.0.2
+TYPESCRIPT_ESLINT_VERSION=8.77.0
+# typescript-eslint 8 accepts nothing from 6.1 up.
 TYPESCRIPT_VERSION=5.9.3
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,6 +45,12 @@ golangci_lint() {
 # The config goes inside the same directory as node_modules because eslint
 # resolves a plugin from where the config is, not from the repository it scans.
 eslint() {
+  # On an older Node the install succeeds and eslint then fails on the first
+  # file it is given, which reads as a broken adapter and not a missing runtime.
+  if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)'; then
+    echo "eslint $ESLINT_VERSION needs Node 22.13 or newer, and this is $(node --version)" >&2
+    exit 1
+  fi
   npm install --silent --no-audit --no-fund --prefix "$dir" \
     "eslint@$ESLINT_VERSION" \
     "eslint-plugin-sonarjs@$ESLINT_SONARJS_VERSION" \

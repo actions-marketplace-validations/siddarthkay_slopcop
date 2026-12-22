@@ -6,8 +6,11 @@
 # The numbers are the ones the Go configuration uses, so one policy reads the
 # same in every language.
 
-# gocognit: min-complexity 25
-cognitive-complexity-threshold = 25
+# eslint: max-depth 5. Clippy counts the function body as a level too, so the
+# sixth nested block is the seventh here. This lint is off until a threshold is
+# set, and the key is the newest in this file: a clippy older than 1.72 stops at
+# a key it does not know.
+excessive-nesting-threshold = 6
 
 # funlen: lines 80
 too-many-lines-threshold = 80

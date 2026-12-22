@@ -160,7 +160,7 @@ var shapeRules = []*FileRule{
 		ID:           "shape/deep-nesting",
 		Severity:     finding.Warn,
 		Message:      "Nested six levels deep. Return early or extract a function.",
-		SupersededBy: []string{"golangci-lint", "ruff", "eslint"},
+		SupersededBy: []string{"golangci-lint", "ruff", "eslint", "clippy"},
 		Fn: func(f *source.File) int {
 			if f.Lang.Kind != lang.KindCode {
 				return 0

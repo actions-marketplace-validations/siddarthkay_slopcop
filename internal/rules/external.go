@@ -15,7 +15,7 @@ import "github.com/siddarthkay/slopcop/internal/finding"
 var externalRules = []ExternalRule{
 	{"shape/complex-function", finding.Warn,
 		"A function with too many paths through it to hold in your head.",
-		[]string{"golangci-lint", "ruff", "eslint", "clippy"}},
+		[]string{"golangci-lint", "ruff", "eslint"}},
 	{"shape/duplicate-block", finding.Warn,
 		"The same block of code, written more than once.",
 		[]string{"golangci-lint", "eslint", "clippy"}},

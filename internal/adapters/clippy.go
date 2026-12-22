@@ -38,7 +38,7 @@ func (*Clippy) Ready(root string, _ []string) (bool, string) {
 // clippy's own defaults do not leak in and make SlopCop look like a Rust style
 // guide.
 var clippyLints = []string{
-	"clippy::cognitive_complexity",
+	"clippy::excessive_nesting",
 	"clippy::too_many_arguments",
 	"clippy::too_many_lines",
 	"clippy::needless_return",
@@ -60,25 +60,25 @@ var clippyLints = []string{
 }
 
 var clippyInterest = Interest{
-	"clippy::cognitive_complexity": {ID: "shape/complex-function", Severity: finding.Warn, Message: "Function is too hard to hold in your head. Split it."},
-	"clippy::too_many_arguments":   {ID: "structure/too-many-params", Severity: finding.Warn, Message: "Too many parameters. Pass one struct, or split the function."},
-	"clippy::too_many_lines":       {ID: "shape/long-function", Severity: finding.Warn, Message: "Function is too long to review in one pass. Split it."},
-	"clippy::needless_return":      {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Explicit return of the last expression. Drop it."},
-	"clippy::needless_bool":        {ID: "structure/if-else-returns-boolean", Severity: finding.Warn, Message: "Branching to return a boolean. Return the condition."},
-	"clippy::collapsible_if":       {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Two nested ifs. Combine the conditions."},
-	"clippy::collapsible_else_if":  {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Lone if inside an else. Use else if."},
-	"clippy::if_same_then_else":    {ID: "shape/duplicate-block", Severity: finding.Warn, Message: "Two branches with the same body. Combine them."},
-	"clippy::let_and_return":       {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Bound only to be returned. Return the expression."},
-	"clippy::redundant_closure":    {ID: "structure/passthrough-wrapper", Severity: finding.Info, Message: "Closure that only forwards. Pass the function."},
-	"clippy::single_match_else":    {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Match with one real arm. Use if let."},
-	"clippy::todo":                 {ID: "artifact/todo-stub", Severity: finding.Error, Message: "todo!() left in. Implement it or delete the path."},
-	"clippy::unimplemented":        {ID: "artifact/todo-stub", Severity: finding.Error, Message: "unimplemented!() left in. Implement it or delete the path."},
-	"clippy::dbg_macro":            {ID: "code/debug-logging", Severity: finding.Error, Message: "dbg!() left in. Remove it."},
-	"clippy::print_stdout":         {ID: "code/debug-logging", Severity: finding.Warn, Message: "println! left in. Remove it or use the logger."},
-	"clippy::print_stderr":         {ID: "code/debug-logging", Severity: finding.Warn, Message: "eprintln! left in. Remove it or use the logger."},
-	"clippy::unwrap_used":          {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "unwrap in library code. Return an error."},
-	"clippy::expect_used":          {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "expect in library code. Return an error."},
-	"clippy::panic":                {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "panic in library code. Return an error."},
+	"clippy::excessive_nesting":   {ID: "shape/deep-nesting", Severity: finding.Warn, Message: "Branching nests too deep. Return early or extract a function."},
+	"clippy::too_many_arguments":  {ID: "structure/too-many-params", Severity: finding.Warn, Message: "Too many parameters. Pass one struct, or split the function."},
+	"clippy::too_many_lines":      {ID: "shape/long-function", Severity: finding.Warn, Message: "Function is too long to review in one pass. Split it."},
+	"clippy::needless_return":     {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Explicit return of the last expression. Drop it."},
+	"clippy::needless_bool":       {ID: "structure/if-else-returns-boolean", Severity: finding.Warn, Message: "Branching to return a boolean. Return the condition."},
+	"clippy::collapsible_if":      {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Two nested ifs. Combine the conditions."},
+	"clippy::collapsible_else_if": {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Lone if inside an else. Use else if."},
+	"clippy::if_same_then_else":   {ID: "shape/duplicate-block", Severity: finding.Warn, Message: "Two branches with the same body. Combine them."},
+	"clippy::let_and_return":      {ID: "structure/not-simplest-form", Severity: finding.Warn, Message: "Bound only to be returned. Return the expression."},
+	"clippy::redundant_closure":   {ID: "structure/passthrough-wrapper", Severity: finding.Info, Message: "Closure that only forwards. Pass the function."},
+	"clippy::single_match_else":   {ID: "structure/not-simplest-form", Severity: finding.Info, Message: "Match with one real arm. Use if let."},
+	"clippy::todo":                {ID: "artifact/todo-stub", Severity: finding.Error, Message: "todo!() left in. Implement it or delete the path."},
+	"clippy::unimplemented":       {ID: "artifact/todo-stub", Severity: finding.Error, Message: "unimplemented!() left in. Implement it or delete the path."},
+	"clippy::dbg_macro":           {ID: "code/debug-logging", Severity: finding.Error, Message: "dbg!() left in. Remove it."},
+	"clippy::print_stdout":        {ID: "code/debug-logging", Severity: finding.Warn, Message: "println! left in. Remove it or use the logger."},
+	"clippy::print_stderr":        {ID: "code/debug-logging", Severity: finding.Warn, Message: "eprintln! left in. Remove it or use the logger."},
+	"clippy::unwrap_used":         {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "unwrap in library code. Return an error."},
+	"clippy::expect_used":         {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "expect in library code. Return an error."},
+	"clippy::panic":               {ID: "code/panic-as-control-flow", Severity: finding.Info, Message: "panic in library code. Return an error."},
 }
 
 // cargoMessage is one line of cargo's JSON stream.

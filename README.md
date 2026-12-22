@@ -193,8 +193,10 @@ configuration and plugins SlopCop needs:
 ```
 
 Installing `eslint` yourself is not enough, because SlopCop brings its own rules
-and plugins. `golangci-lint` needs Go on the runner, and it lints every module a
-change touches, wherever its `go.mod` is. Windows runners are not supported.
+and plugins. They need Node 22.13 or newer on the runner, and the install stops
+with that message on an older one. `golangci-lint` needs Go on the runner, and it
+lints every module a change touches, wherever its `go.mod` is. Windows runners
+are not supported.
 
 `@v1` moves with each release. To pin a build, pin both halves:
 

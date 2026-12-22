@@ -29,6 +29,49 @@ pub fn explicit(ready: bool) -> bool {
     return ready; // want: structure/not-simplest-form
 }
 
+pub fn five_deep(a: bool, b: bool, c: bool, d: bool, e: bool) -> u32 {
+    let mut n = 0;
+    if a {
+        n += 1;
+        if b {
+            n += 1;
+            if c {
+                n += 1;
+                if d {
+                    n += 1;
+                    if e {
+                        n += 1;
+                    }
+                }
+            }
+        }
+    }
+    n
+}
+
+pub fn six_deep(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool) -> u32 {
+    let mut n = 0;
+    if a {
+        n += 1;
+        if b {
+            n += 1;
+            if c {
+                n += 1;
+                if d {
+                    n += 1;
+                    if e {
+                        n += 1;
+                        if f { // want: shape/deep-nesting
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

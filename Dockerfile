@@ -51,7 +51,8 @@ CMD ["--help"]
 
 # The binary plus every linter it delegates structure to.
 
-FROM alpine:3.20 AS full
+# 3.22 for its Node: the pinned eslint and its plugins need 22.13 or newer.
+FROM alpine:3.22 AS full
 
 ENV SLOPCOP_TOOLCHAIN=/opt/slopcop \
     SLOPCOP_ESLINT_CONFIG=/opt/slopcop/share/slopcop/eslint.config.mjs \
