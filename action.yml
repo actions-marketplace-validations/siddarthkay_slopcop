@@ -35,7 +35,7 @@ inputs:
     description: 'Write the report to the job summary'
     default: 'true'
   version:
-    description: 'Release tag to install, such as v1.0.0. "latest" takes the newest; "source" builds the ref named in uses: and needs Go.'
+    description: 'Release tag to install, such as v2.0.0. "latest" takes the newest; "source" builds the ref named in uses: and needs Go.'
     default: latest
   linters:
     description: 'Linters to install first: any of eslint, golangci-lint, ruff and semgrep, or all. Empty uses what the runner has.'
