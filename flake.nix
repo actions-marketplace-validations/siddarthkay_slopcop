@@ -11,7 +11,7 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
-        version = "0.1.0";
+        version = "2.0.0";
 
         slopcop = pkgs.buildGoModule {
           pname = "slopcop";
