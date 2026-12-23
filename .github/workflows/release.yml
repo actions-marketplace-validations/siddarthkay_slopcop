@@ -45,7 +45,7 @@ jobs:
           files: slopcop_*.tar.gz
           prerelease: ${{ contains(github.ref_name, '-') }}
 
-  # `uses: siddarthkay/slopcop@v1` resolves to this tag, so it moves only once
+  # `uses: siddarthkay/slopcop@v2` resolves to this tag, so it moves only once
   # the binaries it will download exist.
   major-tag:
     needs: binaries

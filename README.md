@@ -138,7 +138,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: siddarthkay/slopcop@v1
+      - uses: siddarthkay/slopcop@v2
 ```
 
 It judges only what the pull request added, plus its title and description.
@@ -155,7 +155,7 @@ permissions:
   pull-requests: write
 
 # ...
-      - uses: siddarthkay/slopcop@v1
+      - uses: siddarthkay/slopcop@v2
         with: { comment: true }
 ```
 
@@ -188,7 +188,7 @@ linter is already on the runner. `linters` installs the pinned ones, with the
 configuration and plugins SlopCop needs:
 
 ```yaml
-- uses: siddarthkay/slopcop@v1
+- uses: siddarthkay/slopcop@v2
   with: { linters: eslint golangci-lint semgrep }
 ```
 
@@ -198,18 +198,18 @@ with that message on an older one. `golangci-lint` needs Go on the runner, and i
 lints every module a change touches, wherever its `go.mod` is. Windows runners
 are not supported.
 
-`@v1` moves with each release. To pin a build, pin both halves:
+`@v2` moves with each release. To pin a build, pin both halves:
 
 ```yaml
-- uses: siddarthkay/slopcop@v1.0.0
-  with: { version: v1.0.0 }
+- uses: siddarthkay/slopcop@v2.0.0
+  with: { version: v2.0.0 }
 ```
 
 For GitHub code scanning instead of annotations, upload SARIF. The job needs
 `security-events: write`.
 
 ```yaml
-- uses: siddarthkay/slopcop@v1
+- uses: siddarthkay/slopcop@v2
   with:
     format: sarif
     output: slopcop.sarif
@@ -241,7 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: siddarthkay/slopcop@v1
+      - uses: siddarthkay/slopcop@v2
         with:
           mode: inventory
           linters: all
